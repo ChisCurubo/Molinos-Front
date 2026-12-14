@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Pagination } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
+import { InfoTip } from '@/components/ui'
 import {
   AlertTriangle, Banknote, ChevronDown, ChevronLeft, ChevronRight, FileText,
   Fuel, HandCoins, Pencil, Plus, RefreshCw, Trash2, TrendingDown, TrendingUp,
@@ -237,6 +240,7 @@ export function CombustibleApiPage() {
     finally { setDeletingConsumo(false) }
   }
 
+  const pag = usePaginado(data)
   return (
     <div className="page">
       <PageHeader title="Combustible (ACPM)" subtitle="Consumo por vehículo/planta, línea de crédito por gasolinera y reportes."
@@ -309,7 +313,7 @@ export function CombustibleApiPage() {
                       </td></tr>
                     ) : data.length === 0 ? (
                       <tr><td colSpan={canWrite ? 6 : 5} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Sin registros para los filtros actuales.</td></tr>
-                    ) : data.map(r => {
+                    ) : pag.filas.map(r => {
                       const editable = esConsumoEditable(r)
                       const estadoBadge = r.estado_pago ? (ESTADO_BADGE[r.estado_pago] ?? { label: r.estado_pago, cls: 'badge--neutral' }) : null
                       const entidad = r.tipo_consumo === 'planta'
@@ -358,6 +362,7 @@ export function CombustibleApiPage() {
                   )}
                 </table>
               </div>
+          {pag.mostrar && <Pagination {...pag.props} />}
             </Card>
           </div>
 
@@ -402,10 +407,7 @@ export function CombustibleApiPage() {
         </>}>
         {edicionRestringida ? (
           <>
-            <div className="callout" style={{ marginBottom: '1rem', display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 'var(--fs-sm)' }}>
-              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2, color: 'var(--amber-700)' }} />
-              <span>Este consumo ya está pagado/agrupado en su cuenta con la gasolinera (o viene de otro módulo) — el valor, la forma de pago, el tipo y a quién corresponde ya no se pueden cambiar aquí. Solo la descripción y el comprobante.</span>
-            </div>
+            <InfoTip>Este consumo ya está pagado/agrupado en su cuenta con la gasolinera (o viene de otro módulo) — el valor, la forma de pago, el tipo y a quién corresponde ya no se pueden cambiar aquí. Solo la descripción y el comprobante.</InfoTip>
             <div className="grid grid--form">
               <Input label="Tipo de consumo" value={TIPO_LABEL(form.tipo_consumo)} disabled />
               <Input label="Forma de pago" value={FORMA_PAGO_LABEL(form.forma_pago)} disabled />

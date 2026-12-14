@@ -50,6 +50,17 @@ export async function apiFetch<T>(url: string): Promise<T> {
   return unwrap(res)
 }
 
+/** Respuesta paginada del backend: `data` sigue siendo el arreglo y `meta` trae el total. */
+export interface PaginaMeta { pagina: number; por_pagina: number; total: number; paginas: number }
+/** `totales`: sumas sobre TODO el filtro, solo si se pidió `?totales=col1,col2`. */
+export interface Paginado<T> { data: T[]; meta: PaginaMeta; totales?: Record<string, number | string | null> }
+
+export async function apiFetchPaginado<T>(url: string): Promise<Paginado<T>> {
+  const res = await http.get<{ success: boolean; data?: T[]; meta?: PaginaMeta; totales?: Paginado<T>['totales']; message?: string }>(url)
+  const data = unwrap<T[]>(res) ?? []
+  return { data, totales: res.data.totales, meta: res.data.meta ?? { pagina: 1, por_pagina: data.length, total: data.length, paginas: 1 } }
+}
+
 export async function apiPost<T>(url: string, body?: unknown): Promise<T> {
   const res = await http.post<{ success: boolean; data?: T; message?: string }>(url, body)
   return unwrap(res)

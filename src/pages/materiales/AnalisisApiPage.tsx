@@ -1,22 +1,19 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { usePaginaServidor, useRetardo } from '@/hooks/usePaginaServidor'
+import { fmtDMY } from '@/utils/format'
 import { FlaskConical, Pencil, Plus, Trash2 } from 'lucide-react'
-import { Button, Card, KpiTile, Modal, useToast } from '@/components/ui'
+import { Button, Card, KpiTile, Modal, Pagination, useToast } from '@/components/ui'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { AnalisisCabezaModal, EditAnalisisModal } from '@/components/materiales/analisisModals'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
 import { useCanWrite } from '@/hooks/usePermissions'
-import { useEntradas, getAnalisisDeEntradaCached, invalidateAnalisisCache, invalidateEntradas } from '@/hooks/useEntradas'
+import { useEntradas, invalidateAnalisisCache, invalidateEntradas } from '@/hooks/useEntradas'
 import { apiError } from '@/api/client'
-import { materialApi, num, type EntradaRow, type AnalisisResumen, type LoteConcentradoRow } from '@/api/material'
+import { materialApi, num, type AnalisisListado } from '@/api/material'
 
 const CODE_MSG: Record<string, string> = {
   ANALISIS_NO_ELIMINABLE: 'No se puede borrar: la entrada ya está en viaje o pagada.',
 }
-
-type TipoFiltro = 'todos' | 'cabeza' | 'concentrado'
-
-// Análisis + referencia a su entrada (para mostrar mina / N° volqueta / fecha)
-type AnalisisConEntrada = AnalisisResumen & { _entrada: EntradaRow }
 
 // Vista unificada de una fila de análisis (cabeza de entrada o de un lote de concentrado).
 interface AnalisisView {
@@ -35,31 +32,20 @@ interface AnalisisView {
   cabezaId?: number
 }
 
-function fmtDMY(iso: string | null | undefined) {
-  if (!iso) return '—'
-  const [y, m, d] = iso.slice(0, 10).split('-')
-  return `${d}/${m}/${y}`
-}
 
 export function AnalisisApiPage() {
   const canWrite = useCanWrite('materiales')
   const toast = useToast()
 
   // Entradas desde la caché compartida (no se vuelven a pedir si ya se cargaron).
-  const { data: entradas, loading: entradasLoading, error: entradasError, reload: reloadEntradas } = useEntradas()
-  const [rows, setRows] = useState<AnalisisConEntrada[]>([])
-  const [aggLoading, setAggLoading] = useState(false)
+  const { data: entradas, error: entradasError, reload: reloadEntradas } = useEntradas()
 
   const [busqueda, setBusqueda] = useState('')
-  const [tipoFiltro, setTipoFiltro] = useState<TipoFiltro>('todos')
+  const dBusqueda = useRetardo(busqueda)
 
-  // Análisis de concentrado: se derivan de los lotes (cada lote con análisis trae su tenor).
-  const [lotesConc, setLotesConc] = useState<LoteConcentradoRow[]>([])
-  useEffect(() => {
-    materialApi.getConcentradoLotes()
-      .then(ls => setLotesConc(ls.filter(l => l.au_gr_x_ton != null || l.numero_analisis != null)))
-      .catch(() => setLotesConc([]))
-  }, [])
+  // Una sola lista paginada en el servidor (20 por página): análisis de cabeza y de concentrado juntos.
+  const lista = usePaginaServidor<AnalisisListado>(
+    p => materialApi.getAnalisisPagina({ ...p, q: dBusqueda, totales: 'au_concentrado,au_gr_x_ton' }), { dBusqueda })
 
   const [analisisEntrada, setAnalisisEntrada] = useState<number | null>(null)
   const [editAnalisis, setEditAnalisis] = useState<number | null>(null)
@@ -67,65 +53,33 @@ export function AnalisisApiPage() {
   const [delId, setDelId] = useState<number | null>(null)
   const [deleting, setDeleting] = useState(false)
 
-  // Agrega los análisis de las entradas que tienen cabeza (con caché por entrada).
-  useEffect(() => {
-    let cancel = false
-    const conAnalisis = entradas.filter(e => num(e.tiene_analisis_cabeza))
-    if (conAnalisis.length === 0) { setRows([]); return }
-    setAggLoading(true)
-    Promise.all(conAnalisis.map(e =>
-      getAnalisisDeEntradaCached(e.id).then(as => as.map(a => ({ ...a, _entrada: e })))
-    )).then(listas => { if (!cancel) setRows(listas.flat()) })
-      .finally(() => { if (!cancel) setAggLoading(false) })
-    return () => { cancel = true }
-  }, [entradas])
-
-  const loading = entradasLoading || aggLoading
-  const error = entradasError
+  const loading = lista.cargando
+  const error = lista.error || entradasError
   // Recarga todo (entradas + análisis) invalidando la caché.
-  const refresh = () => { invalidateAnalisisCache(); invalidateEntradas(); reloadEntradas() }
+  const refresh = () => { invalidateAnalisisCache(); invalidateEntradas(); reloadEntradas(); lista.recargar() }
 
-  // Vistas de cabeza (desde entradas) y de concentrado (desde lotes).
-  const vistaCabeza = useMemo<AnalisisView[]>(() => rows.map(a => {
+  const filtrados = useMemo<AnalisisView[]>(() => lista.filas.map(a => {
+    const esConc = a.id_material_concentrado != null && a.id_entrada == null
     const h = num(a.porcentaje_humedad)
     return {
-      key: `c-${a.id}`, kind: 'cabeza', tipoLabel: a.tipo_analisis || 'Cabeza',
-      ref: `${a._entrada.mina ?? '—'} · N° ${a._entrada.numero_volqueta}`,
-      refSub: fmtDMY(a._entrada.fecha_llegada),
+      key: `a-${a.id}`, kind: esConc ? 'concentrado' : 'cabeza', tipoLabel: a.tipo_analisis || (esConc ? 'Concentrado' : 'Cabeza'),
+      ref: esConc ? `Lote #${a.id_material_concentrado}` : `${a.mina ?? 'Entrada'} · #${a.id_entrada ?? '—'}`,
+      refSub: a.fecha ? fmtDMY(a.fecha) : null,
       numero: a.numero_analisis,
       humedadPct: h <= 1 ? h * 100 : h,
       seco: a.toneladas_secas != null ? num(a.toneladas_secas) : null,
-      auTotal: a.au_gramos_totales != null ? num(a.au_gramos_totales) : null,
-      tenorReal: a.tenor_real != null ? num(a.tenor_real) : null,
-      tenorFalso: a.tenor_falso != null ? num(a.tenor_falso) : null,
-      estadoPago: a.estado_pago,
-      cabezaId: a.id,
+      auTotal: a.au_concentrado != null ? num(a.au_concentrado) : null,
+      tenorReal: a.au_gr_x_ton != null ? num(a.au_gr_x_ton) : null,
+      tenorFalso: a.au_falso != null ? num(a.au_falso) : null,
+      estadoPago: esConc ? null : a.estado_pago,
+      cabezaId: esConc ? undefined : a.id,
     }
-  }), [rows])
+  }), [lista.filas])
 
-  const vistaConcentrado = useMemo<AnalisisView[]>(() => lotesConc.map(l => ({
-    key: `l-${l.id}`, kind: 'concentrado', tipoLabel: 'Concentrado',
-    ref: l.codigo, refSub: fmtDMY(l.fecha_fin ?? l.fecha_inicio),
-    numero: l.numero_analisis ?? '—',
-    humedadPct: l.porcentaje_humedad != null ? num(l.porcentaje_humedad) * 100 : null,
-    seco: l.toneladas_seco != null ? num(l.toneladas_seco) : null,
-    auTotal: l.au_concentrado != null ? num(l.au_concentrado) : null,
-    tenorReal: l.au_gr_x_ton != null ? num(l.au_gr_x_ton) : null,
-    tenorFalso: null, estadoPago: null,
-  })), [lotesConc])
-
-  const filtrados = useMemo(() => {
-    const base = tipoFiltro === 'cabeza' ? vistaCabeza
-      : tipoFiltro === 'concentrado' ? vistaConcentrado
-      : [...vistaCabeza, ...vistaConcentrado]
-    if (!busqueda) return base
-    const q = busqueda.toUpperCase()
-    return base.filter(v => v.numero.toUpperCase().includes(q) || v.ref.toUpperCase().includes(q))
-  }, [tipoFiltro, vistaCabeza, vistaConcentrado, busqueda])
-
-  const conTenor = filtrados.filter(v => v.tenorReal != null)
-  const avgTenor = conTenor.length ? conTenor.reduce((s, v) => s + (v.tenorReal ?? 0), 0) / conTenor.length : 0
-  const totalAu = filtrados.reduce((s, v) => s + (v.auTotal ?? 0), 0)
+  // KPIs sobre todo el filtro (los suma el servidor, no la página).
+  const totalAnalisis = lista.meta?.total ?? 0
+  const totalAu = num(lista.totales?.au_concentrado)
+  const avgTenor = totalAnalisis ? num(lista.totales?.au_gr_x_ton) / totalAnalisis : 0
   const sinAnalisis = entradas.filter(e => !num(e.tiene_analisis_cabeza))
 
   const confirmDelete = async () => {
@@ -144,28 +98,17 @@ export function AnalisisApiPage() {
       {!canWrite && <ReadOnlyBanner />}
 
       <div className="grid grid--kpi" style={{ marginBottom: '1.25rem' }}>
-        <KpiTile label="Análisis registrados" value={filtrados.length} icon={<FlaskConical size={16} />} accent="brown" />
+        <KpiTile label="Análisis registrados" value={totalAnalisis} icon={<FlaskConical size={16} />} accent="brown" />
         <KpiTile label="Entradas sin análisis" value={sinAnalisis.length} accent="rose" />
         <KpiTile label="Au total (g)" value={totalAu.toFixed(1)} accent="emerald" />
         <KpiTile label="Tenor Au prom." value={`${avgTenor.toFixed(1)} gr/t`} accent="amber" />
       </div>
 
-      <Card title={`Análisis (${filtrados.length})`}
+      <Card title={`Análisis (${lista.meta?.total ?? 0})`}
         actions={canWrite && <Button size="sm" icon={<Plus size={15} />} onClick={() => setPickerOpen(true)}>Nuevo análisis</Button>}>
         <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
-          <input className="field__input" placeholder="Buscar por N.° análisis, mina, N.° volqueta o lote…"
+          <input className="field__input" placeholder="Buscar por N.° análisis, tipo, mina, minero o lote…"
             value={busqueda} onChange={e => setBusqueda(e.target.value)} style={{ maxWidth: '22rem' }} />
-          <div className="segment">
-            {([['todos', 'Todos'], ['cabeza', 'Cabeza'], ['concentrado', 'Concentrado']] as [TipoFiltro, string][]).map(([k, l]) => {
-              const cnt = k === 'todos' ? vistaCabeza.length + vistaConcentrado.length
-                : k === 'cabeza' ? vistaCabeza.length : vistaConcentrado.length
-              return (
-                <button key={k} className={`segment__btn ${tipoFiltro === k ? 'segment__btn--active' : ''}`} onClick={() => setTipoFiltro(k)}>
-                  {l}{cnt > 0 && <span style={{ marginLeft: 4, fontSize: 'var(--fs-xs)', opacity: 0.75 }}>({cnt})</span>}
-                </button>
-              )
-            })}
-          </div>
         </div>
 
         <div className="table-wrap">
@@ -211,8 +154,8 @@ export function AnalisisApiPage() {
                       <td>
                         {v.kind === 'cabeza' && v.cabezaId != null && (
                           <div className="row" style={{ gap: 4 }}>
-                            <Button variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => setEditAnalisis(v.cabezaId!)} />
-                            <Button variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => setDelId(v.cabezaId!)} />
+                            <Button aria-label="Editar" variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => setEditAnalisis(v.cabezaId!)} />
+                            <Button aria-label="Eliminar" variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => setDelId(v.cabezaId!)} />
                           </div>
                         )}
                       </td>
@@ -223,6 +166,7 @@ export function AnalisisApiPage() {
             </tbody>
           </table>
         </div>
+        {lista.mostrar && <Pagination {...lista.props} />}
       </Card>
 
       {/* Picker: elegir entrada sin análisis para registrar cabeza */}

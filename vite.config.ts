@@ -4,7 +4,8 @@ import { fileURLToPath, URL } from 'node:url'
 
 // El navegador siempre llama a /api/v1 (mismo origen): en dev y preview lo reenvía este
 // proxy al backend local; en Oracle lo hace Caddy. Sin CORS en ningún modo.
-const BACK = process.env.VITE_BACK_URL ?? 'http://localhost:3005'
+// 127.0.0.1 y no "localhost": Node resuelve localhost a IPv6 (::1) y el backend local escucha solo en IPv4.
+const BACK = process.env.VITE_BACK_URL ?? 'http://127.0.0.1:3005'
 const proxy = { '/api': { target: BACK, changeOrigin: true } }
 
 // https://vitejs.dev/config/

@@ -9,7 +9,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   block?: boolean
   icon?: ReactNode
   iconRight?: ReactNode
-  /** Para botones de solo ícono es obligatorio por accesibilidad */
+  /** Botón de solo ícono: `aria-label` (o, si falta, `title`) es su nombre accesible. */
   'aria-label'?: string
 }
 
@@ -24,6 +24,8 @@ export function Button({
   ...rest
 }: ButtonProps) {
   const iconOnly = !children && (icon || iconRight)
+  // Solo ícono: el nombre accesible sale de aria-label o, si falta, del title.
+  const nombre = rest['aria-label'] ?? (iconOnly ? rest.title : undefined)
   const cls = [
     'btn',
     `btn--${variant}`,
@@ -36,10 +38,10 @@ export function Button({
     .join(' ')
 
   return (
-    <button className={cls} {...rest}>
-      {icon && <span className="btn__icon">{icon}</span>}
+    <button className={cls} {...rest} aria-label={nombre}>
+      {icon && <span className="btn__icon" aria-hidden="true">{icon}</span>}
       {children}
-      {iconRight && <span className="btn__icon">{iconRight}</span>}
+      {iconRight && <span className="btn__icon" aria-hidden="true">{iconRight}</span>}
     </button>
   )
 }

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { InfoTip } from '@/components/ui'
 import {
   Building2, CalendarDays, CalendarRange, ChevronDown, ChevronUp, Pencil, Plus, RefreshCw, ScrollText, Tag, Trash2, Wallet, X,
 } from 'lucide-react'
-import { Badge, Button, Card, Input, KpiTile, Modal, Select, useToast } from '@/components/ui'
+import { Badge, Button, Card, Input, KpiTile, Modal, Pagination, Select, useToast } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
 import { CuentaBancariaSelect } from '@/components/common/CatalogSelectors'
@@ -135,6 +137,7 @@ function AlquileresTab({ canWrite, tipos, filtroContrato, onClearFiltroContrato 
     const needle = q.trim().toLowerCase()
     return data.filter(a => a.concepto.toLowerCase().includes(needle) || (nombreProveedor(a.id_proveedor) ?? '').toLowerCase().includes(needle))
   }, [data, q, nombreProveedor])
+  const pag = usePaginado(dataFiltrada)
 
   // ── Estado de pago por fila — se pide al backend (crea la CxP sola la primera vez) ──
   const [estados, setEstados] = useState<Record<number, EstadoPagoAlquiler>>({})
@@ -305,7 +308,7 @@ function AlquileresTab({ canWrite, tipos, filtroContrato, onClearFiltroContrato 
           </p>
         ) : dataFiltrada.length === 0 ? (
           <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem 0' }}>Sin alquileres registrados.</p>
-        ) : dataFiltrada.map(a => {
+        ) : pag.filas.map(a => {
           const estadoPago = estados[a.id]
           const valor = estadoPago ? num(estadoPago.valor_total) : num(a.valor)
           const saldo = estadoPago ? num(estadoPago.saldo) : valor
@@ -406,6 +409,7 @@ function AlquileresTab({ canWrite, tipos, filtroContrato, onClearFiltroContrato 
             </div>
           )
         })}
+        {!loading && !error && pag.mostrar && <Pagination {...pag.props} />}
       </Card>
 
       {/* ── Modal: Nuevo / Editar alquiler ── */}
@@ -543,6 +547,7 @@ function ContratosTab({ canWrite, tipos, onVerMeses }: {
     () => fEstado === 'todos' ? contratos.data : contratos.data.filter(c => estadoContratoCalc(c) === fEstado),
     [contratos.data, fEstado]
   )
+  const pagContratos = usePaginado(dataFiltrada)
 
   const kpis = useMemo(() => {
     const vigentes = contratos.data.filter(c => estadoContratoCalc(c) === 'vigente')
@@ -605,9 +610,7 @@ function ContratosTab({ canWrite, tipos, onVerMeses }: {
         <KpiTile label="Total histórico"         value={kpis.total}          icon={<Tag size={16} />}         accent="emerald" />
       </div>
 
-      <div className="callout" style={{ marginBottom: '1rem' }}>
-        Un contrato genera automáticamente un alquiler por cada mes del período — cada mes se abona individual desde la pestaña "Alquileres" (clic en "Ver meses").
-      </div>
+      <InfoTip>Un contrato genera automáticamente un alquiler por cada mes del período — cada mes se abona individual desde la pestaña "Alquileres" (clic en "Ver meses").</InfoTip>
 
       <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem' }}>
         <div className="segment">
@@ -629,7 +632,7 @@ function ContratosTab({ canWrite, tipos, onVerMeses }: {
           </p>
         ) : dataFiltrada.length === 0 ? (
           <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem 0' }}>Sin contratos registrados.</p>
-        ) : dataFiltrada.map(c => {
+        ) : pagContratos.filas.map(c => {
           const estado = estadoContratoCalc(c)
           const info = ESTADO_CONTRATO_BADGE[estado]
           return (
@@ -659,6 +662,7 @@ function ContratosTab({ canWrite, tipos, onVerMeses }: {
             </div>
           )
         })}
+        {!contratos.loading && !contratos.error && pagContratos.mostrar && <Pagination {...pagContratos.props} />}
       </Card>
 
       {/* ── Modal: Nuevo / Editar contrato ── */}

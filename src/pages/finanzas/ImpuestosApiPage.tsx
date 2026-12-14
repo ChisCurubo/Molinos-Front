@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Receipt } from 'lucide-react'
-import { Button, Card, Input, KpiTile, Modal, useToast } from '@/components/ui'
+import { FilterBar, MonthSwitcher } from '@/components/common/FilterBar'
+import { Receipt } from 'lucide-react'
+import { Button, Card, Input, KpiTile, Modal, Pagination, useToast } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
 import { PageHeader } from '@/components/common/Page'
 import { apiError } from '@/api/client'
 import { num } from '@/api/material'
@@ -52,11 +54,6 @@ function AplicadoTab() {
   const now = new Date()
   const [mes, setMes] = useState(now.getMonth() + 1)
   const [anio, setAnio] = useState(now.getFullYear())
-  const esMesActual = mes === now.getMonth() + 1 && anio === now.getFullYear()
-  const shiftMonth = (delta: number) => {
-    const d = new Date(anio, mes - 1 + delta, 1)
-    setMes(d.getMonth() + 1); setAnio(d.getFullYear())
-  }
   const desde = `${anio}-${String(mes).padStart(2, '0')}-01`
   const hasta = `${anio}-${String(mes).padStart(2, '0')}-${new Date(anio, mes, 0).getDate()}`
 
@@ -74,25 +71,11 @@ function AplicadoTab() {
 
   const totalImpuesto = useMemo(() => data.reduce((s, a) => s + num(a.valor_impuesto), 0), [data])
   const totalBase = useMemo(() => data.reduce((s, a) => s + num(a.valor_base), 0), [data])
+  const pag = usePaginado(data)
 
   return (
     <>
-      <div className="callout" style={{ marginBottom: '1.25rem', fontSize: 'var(--fs-sm)' }}>
-        4×1000 real, cobrado automático por el backend cuando un abono se hizo desde una cuenta bancaria no exenta (pestaña "Cuentas bancarias"
-        en Gastos/Ingresos). Si un pago no tiene cuenta asociada (efectivo o sin elegir) no aparece aquí.
-      </div>
-
-      <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', marginBottom: '1rem' }}>
-        <button type="button" onClick={() => shiftMonth(-1)} title="Mes anterior"
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: 'pointer' }}>
-          <ChevronLeft size={18} />
-        </button>
-        <span style={{ fontWeight: 700, minWidth: '11rem', textAlign: 'center' }}>{MESES[mes - 1]} {anio}{esMesActual && <span className="badge badge--warning" style={{ marginLeft: '0.5rem' }}>Actual</span>}</span>
-        <button type="button" onClick={() => shiftMonth(1)} disabled={esMesActual} title="Mes siguiente"
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: esMesActual ? 'not-allowed' : 'pointer', color: esMesActual ? 'var(--text-faint)' : 'var(--text)' }}>
-          <ChevronRight size={18} />
-        </button>
-      </div>
+      <FilterBar><MonthSwitcher mes={mes} anio={anio} onChange={(m, a) => { setMes(m); setAnio(a) }} /></FilterBar>
 
       <div className="grid grid--kpi" style={{ marginBottom: '1.25rem' }}>
         <KpiTile label="Movimientos gravados" value={loading ? '…' : data.length} accent="brown" />
@@ -116,7 +99,7 @@ function AplicadoTab() {
                 </td></tr>
               ) : data.length === 0 ? (
                 <tr><td colSpan={5} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Sin 4×1000 aplicado en {MESES[mes - 1]} {anio}.</td></tr>
-              ) : data.map(a => (
+              ) : pag.filas.map(a => (
                 <tr key={a.id}>
                   <td style={{ whiteSpace: 'nowrap' }}>{formatDate(a.fecha)}</td>
                   <td>{a.cuenta_bancaria}</td>
@@ -137,6 +120,7 @@ function AplicadoTab() {
             )}
           </table>
         </div>
+        {pag.mostrar && <Pagination {...pag.props} />}
       </Card>
     </>
   )
@@ -184,6 +168,7 @@ function RetencionesTab({ tipo }: { tipo: TipoRetencion }) {
 
   const totalBase = useMemo(() => data.reduce((s, a) => s + num(a.valor_base), 0), [data])
   const totalRetenido = useMemo(() => data.reduce((s, a) => s + num(a.valor_retenido), 0), [data])
+  const pag = usePaginado(data)
 
   const [ajuste, setAjuste] = useState<RetencionAplicada | null>(null)
   const [valorAjuste, setValorAjuste] = useState('')
@@ -206,29 +191,8 @@ function RetencionesTab({ tipo }: { tipo: TipoRetencion }) {
 
   return (
     <>
-      <div className="callout" style={{ marginBottom: '1.25rem', fontSize: 'var(--fs-sm)', flexDirection: 'column', gap: '0.5rem' }}>
-        <p style={{ margin: 0 }}>
-          <strong>¿Qué es {esIva ? 'ReteIVA' : 'ReteFuente'}?</strong> Al pago no se le entrega el 100% al tercero (proveedor,
-          transportador, arrendador): se le descuenta un % y ese % se le consigna aparte a la DIAN a nombre de él, como anticipo
-          de su impuesto.
-        </p>
-        <p style={{ margin: 0 }}>
-          {esIva
-            ? <>Hoy solo aplica en Alquiler. Mulas no lleva ReteIVA. ⚠️ Activa sin confirmar con el contador si Molinos es agente de reteIVA.</>
-            : <>Hoy aplica en Mulas (transporte de carga) y Alquiler (arrendamiento). Material/Minero, Flete y Agua quedan fuera por ahora.</>}
-        </p>
-      </div>
-
       <div style={{ marginBottom: '1.25rem' }}>
-        <Card title="Tarifa (el % que se descuenta)">
-          <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 0, marginBottom: '0.5rem' }}>
-            Es el % que el sistema aplica solo cuando se crea una cuenta nueva de este tipo. Hoy no se puede cambiar desde aquí —
-            si la ley cambia la tarifa (ej. de 4% a 19%), hay que pedir que se actualice en el servidor.
-          </p>
-          <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 0, marginBottom: '0.75rem' }}>
-            <strong>No confundir con "Ajustar"</strong> (más abajo): eso solo corrige el valor de un pago puntual ya hecho, no
-            cambia este % para los pagos futuros.
-          </p>
+        <Card title={`Tarifa ${esIva ? 'ReteIVA' : 'ReteFuente'}`}>
           <div className="table-wrap">
             <table className="data-table">
               <thead><tr><th>Concepto</th><th style={{ textAlign: 'right' }}>Tarifa declarante</th><th style={{ textAlign: 'right' }}>Tarifa no declarante</th><th>Estado</th></tr></thead>
@@ -251,14 +215,9 @@ function RetencionesTab({ tipo }: { tipo: TipoRetencion }) {
         </Card>
       </div>
 
-      <div className="callout" style={{ marginBottom: '1.25rem', fontSize: 'var(--fs-sm)' }}>
-        <strong>Abajo — "{esIva ? 'ReteIVA' : 'ReteFuente'} aplicada"</strong> es el historial de lo que ya se retuvo, pago por pago.
-        "Ajustar" corrige el valor de un pago puntual (si se calculó mal una vez) — no cambia la tarifa de arriba ni los pagos futuros.
-      </div>
-
-      <div className="grid grid--form" style={{ marginBottom: '1rem' }}>
-        <Input label="Desde" type="date" value={desde} onChange={e => setDesde(e.target.value)} />
-        <Input label="Hasta" type="date" value={hasta} onChange={e => setHasta(e.target.value)} />
+      <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+        <Input label="Desde" type="date" value={desde} onChange={e => setDesde(e.target.value)} style={{ width: '11rem' }} />
+        <Input label="Hasta" type="date" value={hasta} onChange={e => setHasta(e.target.value)} style={{ width: '11rem' }} />
       </div>
 
       <div className="grid grid--kpi" style={{ marginBottom: '1.25rem' }}>
@@ -284,7 +243,7 @@ function RetencionesTab({ tipo }: { tipo: TipoRetencion }) {
                 </td></tr>
               ) : data.length === 0 ? (
                 <tr><td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Sin {esIva ? 'reteIVA' : 'retefuente'} aplicada en este rango.</td></tr>
-              ) : data.map(a => (
+              ) : pag.filas.map(a => (
                 <tr key={a.id}>
                   <td style={{ whiteSpace: 'nowrap' }}>{formatDate(a.fecha)}</td>
                   <td>
@@ -319,6 +278,7 @@ function RetencionesTab({ tipo }: { tipo: TipoRetencion }) {
             )}
           </table>
         </div>
+        {pag.mostrar && <Pagination {...pag.props} />}
       </Card>
 
       <Modal open={ajuste !== null} title="Ajustar retención" onClose={() => setAjuste(null)}

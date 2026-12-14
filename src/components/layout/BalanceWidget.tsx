@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { canView } from '@/auth/permissions'
+import { canAccessPath, canView } from '@/auth/permissions'
 import { useBalanceTesoreria } from '@/hooks/useBalanceTesoreria'
 import { useDeudaPrestamos } from '@/hooks/useDeudaPrestamos'
 import { num } from '@/api/material'
@@ -26,7 +26,7 @@ export function BalanceWidget() {
   const { user } = useAuth()
   const balance = useBalanceTesoreria()
   const deuda = useDeudaPrestamos()
-  if (!user || !canView(user.role, 'finanzas')) return null
+  if (!user || !canView(user.role, 'finanzas') || !canAccessPath(user.role, '/finanzas/tesoreria-api')) return null
 
   const mes = balance.mesData ? num(balance.mesData.saldo_mes) : null
   const anio = balance.anioData ? num(balance.anioData.saldo_anio) : null

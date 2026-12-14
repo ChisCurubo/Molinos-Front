@@ -1,14 +1,15 @@
+import { useTabParam } from '@/hooks/useTabParam'
+import { useSoloUna } from '@/hooks/useSoloUna'
 import React, { useCallback, useEffect, useState } from 'react'
 import { ChevronDown, ChevronRight, FlaskConical, Layers, Pencil, Plus, RefreshCw, Trash2, Zap } from 'lucide-react'
-import { Button, Card, Input, KpiTile, Modal, Select, useToast } from '@/components/ui'
+import { RowMenu } from '@/components/ui/RowMenu'
+import { Button, Card, Input, KpiTile, Modal, Pagination, useToast, useConfirm } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { useCanWrite } from '@/hooks/usePermissions'
 import { apiError } from '@/api/client'
 import { invalidateEntradas } from '@/hooks/useEntradas'
-import { useRowSelection } from '@/hooks/useRowSelection'
-import { SelectionToolbar } from '@/components/common/SelectionToolbar'
-import { exportToExcel, type ExcelColumn } from '@/utils/exportExcel'
-import { formatCOP, todayISO } from '@/utils/format'
+import { formatCOP, todayISO, fmtDMYcorto as fmtDMY } from '@/utils/format'
 import {
   materialApi, num,
   type LoteConcentradoRow, type LoteConcentradoDetalle,
@@ -49,11 +50,6 @@ const procesosFrom = (l: { hizo_molienda?: boolean | number; hizo_flotacion?: bo
   hizo_relave: !!l.hizo_relave, hizo_filtroprensa: !!l.hizo_filtroprensa,
 })
 
-function fmtDMY(iso: string) {
-  if (!iso) return '—'
-  const [y, m, d] = iso.slice(0, 10).split('-')
-  return `${d}/${m}/${y.slice(2)}`
-}
 // Prefiere la fecha ya formateada del backend (dd/mm/aa); si no, formatea el ISO.
 const fechaFmt = (fmt: string | null | undefined, iso: string | null | undefined) =>
   fmt || (iso ? fmtDMY(iso) : '—')
@@ -130,21 +126,7 @@ function LotesTab() {
     if (fFechaHasta && fi > fFechaHasta) return false
     return true
   })
-
-  // Selección de filas para "Ver seleccionados" / "Exportar a Excel".
-  const selection = useRowSelection(lotesFiltrados, (l) => l.id)
-  const exportColumns: ExcelColumn<LoteConcentradoRow>[] = [
-    { key: 'codigo', label: 'Código' },
-    { key: 'estado', label: 'Estado', value: (l) => ESTADO_LOTE[l.estado]?.label ?? l.estado },
-    { key: 'fecha_inicio', label: 'Fecha inicio', value: (l) => fechaFmt(l.fecha_inicio_fmt, l.fecha_inicio) },
-    { key: 'fecha_fin', label: 'Fecha fin', value: (l) => ((l.fecha_fin_fmt || l.fecha_fin) ? fechaFmt(l.fecha_fin_fmt, l.fecha_fin) : '') },
-    { key: 'mat_procesado', label: 'Mat. procesado (t seco)', format: 'decimal', value: (l) => num(l.material_seco_procesado) },
-    { key: 'concentrado', label: 'Concentrado (t húm)', format: 'decimal', value: (l) => num(l.toneladas_humedo) },
-    { key: 'tenor_au', label: 'Tenor Au (gr/t)', format: 'decimal', value: (l) => (l.au_gr_x_ton != null ? num(l.au_gr_x_ton) : num(l.tenor) || '') },
-    { key: 'tenor_ag', label: 'Tenor Ag (gr/t)', format: 'decimal', value: (l) => (l.ag_gr_x_ton != null ? num(l.ag_gr_x_ton) : '') },
-    { key: 'maquila', label: 'Costo maquila', format: 'money', value: (l) => num(l.maquila_total) },
-    { key: 'precio_total', label: 'Precio total material', format: 'money', value: (l) => num(l.precio_total_material) },
-  ]
+  const pagLotes = usePaginado(lotesFiltrados)
 
   // Selección por ÍNDICE de fila (el `id` de /inventario/crudo no es único por
   // fila; usar el id marcaba varias filas a la vez). El id real se resuelve al guardar.
@@ -320,19 +302,21 @@ function LotesTab() {
     } catch (e) { toast.error(apiError(e).message) } finally { setSaving(false) }
   }
 
-  const desvincularMaterial = async (idEntrada: number, lote: LoteConcentradoRow) => {
+  const confirmar = useConfirm()
+  const soloUna = useSoloUna()
+  const desvincularMaterial = soloUna(async (idEntrada: number, lote: LoteConcentradoRow) => {
     if (lote.estado !== 'en_proceso') { toast.error(`No se puede desvincular: el lote ${lote.codigo} ya fue cerrado.`); return }
-    if (!confirm(`¿Desvincular material del lote ${lote.codigo}? Se devuelve su stock.`)) return
+    if (!(await confirmar(`¿Desvincular material del lote ${lote.codigo}? Se devuelve su stock.`))) return
     try {
       await materialApi.deleteConcentradoMaterial(lote.id, idEntrada)
       setDetalle(prev => { const n = { ...prev }; delete n[lote.id]; return n }); load()
       invalidateEntradas()
       toast.success('Material desvinculado')
     } catch (e) { toast.error(apiError(e).message) }
-  }
+  })
 
-  const eliminarLote = async (l: LoteConcentradoRow) => {
-    if (!confirm(`¿Eliminar lote ${l.codigo}? Esta acción no se puede deshacer.`)) return
+  const eliminarLote = soloUna(async (l: LoteConcentradoRow) => {
+    if (!(await confirmar(`¿Eliminar lote ${l.codigo}? Esta acción no se puede deshacer.`))) return
     try {
       await materialApi.deleteConcentrado(l.id)
       setDetalle(prev => { const n = { ...prev }; delete n[l.id]; return n })
@@ -342,7 +326,7 @@ function LotesTab() {
       // 409: el lote ya está en un viaje despachado → mostrar el mensaje del back.
       toast.error(apiError(e).message)
     }
-  }
+  })
 
   const kpiEnProceso = resumen?.en_proceso ?? lotes.filter(l => l.estado === 'en_proceso').length
   const kpiEnCanoa   = resumen?.en_canoa ?? lotes.filter(l => l.estado === 'en_canoa').length
@@ -360,12 +344,6 @@ function LotesTab() {
 
       <Card title={`Lotes de concentrado (${lotesFiltrados.length} / ${lotes.length})`}
         actions={<div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-          <SelectionToolbar
-            count={selection.count}
-            onlySelected={selection.onlySelected}
-            onToggleOnlySelected={() => selection.setOnlySelected((v) => !v)}
-            onExport={() => exportToExcel('lotes-concentrado', exportColumns, selection.selectedItems)}
-          />
           <Button size="sm" variant="secondary" icon={<RefreshCw size={14}/>} onClick={load}>Refrescar</Button>
           {canWrite && <Button size="sm" icon={<Plus size={15}/>} onClick={() => setCrearOpen(true)}>Nuevo lote</Button>}
         </div>}>
@@ -386,7 +364,6 @@ function LotesTab() {
             <thead>
               <tr>
                 <th style={{ width: '1.5rem' }}></th>
-                <th style={{ width: '1.5rem' }}></th>
                 <th>Código</th><th>Estado</th><th>Fechas</th><th>Proceso</th>
                 <th style={{ textAlign: 'right' }}>Mat. procesado</th>
                 <th style={{ textAlign: 'right' }}>Concentrado</th>
@@ -398,12 +375,12 @@ function LotesTab() {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={canWrite ? 12 : 11} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Cargando…</td></tr>
+                <tr><td colSpan={canWrite ? 11 : 10} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Cargando…</td></tr>
               ) : error ? (
-                <tr><td colSpan={canWrite ? 12 : 11} style={{ textAlign: 'center', color: 'var(--rose-600)', padding: '2rem' }}>{error} · <button onClick={load} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button></td></tr>
-              ) : selection.visibleItems.length === 0 ? (
-                <tr><td colSpan={canWrite ? 12 : 11} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Sin registros</td></tr>
-              ) : selection.visibleItems.map(l => {
+                <tr><td colSpan={canWrite ? 11 : 10} style={{ textAlign: 'center', color: 'var(--rose-600)', padding: '2rem' }}>{error} · <button onClick={load} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button></td></tr>
+              ) : lotesFiltrados.length === 0 ? (
+                <tr><td colSpan={canWrite ? 11 : 10} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Sin registros</td></tr>
+              ) : pagLotes.filas.map(l => {
                 const isExp = expanded.has(l.id)
                 const det = detalle[l.id]
                 const matVin = det?.materiales ?? []
@@ -413,9 +390,6 @@ function LotesTab() {
                 return (
                   <React.Fragment key={l.id}>
                     <tr style={{ cursor: 'pointer', ...(isExp ? { background: 'var(--slate-50)' } : {}) }} onClick={() => toggleExpand(l.id)}>
-                      <td onClick={e => e.stopPropagation()}>
-                        <input type="checkbox" checked={selection.isSelected(l)} onChange={() => selection.toggle(l)} />
-                      </td>
                       <td style={{ color: 'var(--text-muted)' }}>{isExp ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}</td>
                       <td style={{ fontWeight: 700 }} className="mono">{l.codigo}</td>
                       <td><span className={`badge ${ESTADO_LOTE[l.estado]?.badge ?? 'badge--neutral'}`}>{ESTADO_LOTE[l.estado]?.label ?? l.estado}</span></td>
@@ -446,17 +420,34 @@ function LotesTab() {
                       </td>
                       {canWrite && (
                         <td onClick={e => e.stopPropagation()}>
-                          <div className="row" style={{ gap: 4 }}>
-                            <Button variant="secondary" size="sm" icon={<Pencil size={13}/>} title="Editar lote" onClick={() => abrirEditar(l)} />
-                            <Button variant="secondary" size="sm" icon={<FlaskConical size={13}/>} title={tieneAnalisis ? 'Actualizar análisis' : 'Agregar análisis'} onClick={() => abrirAnalisis(l)} />
-                          </div>
+                          <RowMenu items={[
+                            { label: 'Editar lote', icon: <Pencil size={14}/>, onClick: () => abrirEditar(l) },
+                            { label: tieneAnalisis ? 'Actualizar análisis' : 'Agregar análisis', icon: <FlaskConical size={14}/>, onClick: () => abrirAnalisis(l) },
+                          ]} />
                         </td>
                       )}
                     </tr>
 
                     {isExp && (
                       <tr style={{ background: 'var(--slate-50)' }}>
-                        <td colSpan={canWrite ? 12 : 11} style={{ padding: '0.75rem 1rem 1rem 2rem' }}>
+                        <td colSpan={canWrite ? 11 : 10} style={{ padding: '0.75rem 1rem 1rem 2rem' }}>
+                          {canWrite && (() => {
+                            const abierto = l.estado === 'en_proceso'
+                            const items = [
+                              ...(abierto ? [{ label: 'Vincular materiales', icon: <Plus size={14}/>, onClick: () => abrirVincular(l) }] : []),
+                              { label: tieneAnalisis ? 'Actualizar análisis' : 'Agregar análisis', icon: <FlaskConical size={14}/>, onClick: () => abrirAnalisis(l) },
+                              ...(abierto && matVin.length > 0 ? [{ label: 'Cerrar lote', icon: <Zap size={14}/>, onClick: () => abrirCerrar(l) }] : []),
+                            ]
+                            // Un solo botón con lo que sigue; el resto queda en el menú.
+                            const [sig] = items
+                            const principal = abierto && matVin.length > 0 ? items[items.length - 1] : sig
+                            return (
+                              <div className="row" style={{ gap: '0.5rem', marginBottom: '0.75rem', alignItems: 'center' }}>
+                                <Button size="sm" icon={principal.icon} onClick={principal.onClick}>{principal.label}</Button>
+                                {items.length > 1 && <RowMenu label="Más acciones del lote" items={items.filter(x => x !== principal)} />}
+                              </div>
+                            )
+                          })()}
                           {det && (
                             <div className="callout" style={{ marginBottom: '0.75rem', fontSize: 'var(--fs-sm)', display: 'flex', gap: '1.25rem', flexWrap: 'wrap' }}>
                               <span>Mat. seco: <strong>{num(det.material_seco_procesado).toFixed(3)} t</strong></span>
@@ -528,13 +519,6 @@ function LotesTab() {
                               ))}
                             </div>
                           )}
-                          {canWrite && (
-                            <div className="row" style={{ gap: '0.5rem', marginTop: '0.5rem' }}>
-                              {l.estado === 'en_proceso' && <Button size="sm" variant="secondary" icon={<Plus size={14}/>} onClick={() => abrirVincular(l)}>Vincular materiales</Button>}
-                              <Button size="sm" variant="secondary" icon={<FlaskConical size={14}/>} onClick={() => abrirAnalisis(l)}>{tieneAnalisis ? 'Actualizar análisis' : 'Agregar análisis'}</Button>
-                              {l.estado === 'en_proceso' && matVin.length > 0 && <Button size="sm" icon={<Zap size={14}/>} onClick={() => abrirCerrar(l)}>Cerrar lote</Button>}
-                            </div>
-                          )}
                         </td>
                       </tr>
                     )}
@@ -544,6 +528,7 @@ function LotesTab() {
             </tbody>
           </table>
         </div>
+        {pagLotes.mostrar && <Pagination {...pagLotes.props} />}
       </Card>
 
       {/* ── Modal: Crear lote ── */}
@@ -820,37 +805,22 @@ function ProcesamientoTab() {
     if (fEstado !== 'todos' && m.estado_lote !== fEstado) return false
     return true
   })
+  const pagProc = usePaginado(filtrados)
   const totalHum = filtrados.reduce((s, m) => s + num(m.peso_llegada_planta), 0)
   const totalSec = filtrados.reduce((s, m) => s + num(m.total_material_seco), 0)
   const lotesActivos = new Set(rows.filter(m => m.estado_lote === 'en_proceso').map(m => m.id_lote)).size
 
-  // Selección + exportar a Excel. "Agrupar por" crea una pestaña por cada mina/lote
-  // distinto en la selección — si entran más viajes/mineros, simplemente salen más pestañas.
-  const selection = useRowSelection(filtrados, (m) => m.id_entrada)
-  const [agrupar, setAgrupar] = useState<'ninguno' | 'mina' | 'lote'>('ninguno')
-  const exportColumns: ExcelColumn<ProcesamientoMaterialRow>[] = [
-    { key: 'codigo_lote', label: 'Lote' },
-    { key: 'numero_volqueta', label: 'N° Volqueta', format: 'integer' },
-    { key: 'mina', label: 'Mina / Minero', value: (m) => m.mina ?? '' },
-    { key: 'fecha_llegada', label: 'Fecha', value: (m) => fmtDMY(m.fecha_llegada) },
-    { key: 'peso_llegada_planta', label: 'Peso llega planta (t)', format: 'decimal', summable: true, value: (m) => num(m.peso_llegada_planta) },
-    { key: 'total_material_seco', label: 'Total material seco (t)', format: 'decimal', summable: true, value: (m) => num(m.total_material_seco) },
-    { key: 'tenor', label: 'Tenor (gr/t)', format: 'decimal', value: (m) => (num(m.tenor) > 0 ? num(m.tenor) : '') },
-    { key: 'estado_lote', label: 'Estado lote', value: (m) => (m.estado_lote ? ESTADO_LOTE[m.estado_lote]?.label ?? m.estado_lote : '') },
-  ]
-  const groupByFn = agrupar === 'mina' ? (m: ProcesamientoMaterialRow) => m.mina ?? 'Sin mina'
-    : agrupar === 'lote' ? (m: ProcesamientoMaterialRow) => m.codigo_lote ?? 'Sin lote'
-    : undefined
-
-  const desvincular = async (m: ProcesamientoMaterialRow) => {
+  const confirmar = useConfirm()
+  const soloUna = useSoloUna()
+  const desvincular = soloUna(async (m: ProcesamientoMaterialRow) => {
     if (m.estado_lote !== 'en_proceso') { toast.error(`No se puede desvincular: el lote ${m.codigo_lote} ya fue cerrado.`); return }
     if (m.id_lote == null) return
-    if (!confirm(`¿Desvincular Vol. ${m.numero_volqueta} del lote ${m.codigo_lote}?`)) return
+    if (!(await confirmar(`¿Desvincular Vol. ${m.numero_volqueta} del lote ${m.codigo_lote}?`))) return
     try {
       await materialApi.deleteConcentradoMaterial(m.id_lote, m.id_entrada)
       toast.success('Material desvinculado'); load()
     } catch (e) { toast.error(apiError(e).message) }
-  }
+  })
 
   return (
     <>
@@ -863,25 +833,6 @@ function ProcesamientoTab() {
 
       <Card title={`Procesamiento de material (${filtrados.length} vínculos)`}
         actions={<div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          {selection.count > 0 && (
-            <Select
-              label="Agrupar en pestañas"
-              value={agrupar}
-              onChange={(e) => setAgrupar(e.target.value as typeof agrupar)}
-              options={[
-                { value: 'ninguno', label: 'Sin agrupar' },
-                { value: 'mina', label: 'Una pestaña por mina' },
-                { value: 'lote', label: 'Una pestaña por lote' },
-              ]}
-              style={{ minWidth: '12rem' }}
-            />
-          )}
-          <SelectionToolbar
-            count={selection.count}
-            onlySelected={selection.onlySelected}
-            onToggleOnlySelected={() => selection.setOnlySelected((v) => !v)}
-            onExport={() => exportToExcel('procesamiento-material', exportColumns, selection.selectedItems, { groupBy: groupByFn })}
-          />
           <Button size="sm" variant="secondary" icon={<RefreshCw size={14}/>} onClick={load}>Refrescar</Button>
         </div>}>
         <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -898,14 +849,12 @@ function ProcesamientoTab() {
             <thead>
               <tr>
                 <th style={{ background: '#f6f5f3', borderBottom: '1px solid #e5e7eb' }}></th>
-                <th style={{ background: '#f6f5f3', borderBottom: '1px solid #e5e7eb' }}></th>
                 <th colSpan={4} style={GROUP_TH}>Identificación</th>
                 <th colSpan={3} style={GROUP_TH}>Pesos y ley</th>
                 <th style={GROUP_TH}>Estado</th>
                 {canWrite && <th style={{ background: '#f6f5f3', borderBottom: '1px solid #e5e7eb' }}></th>}
               </tr>
               <tr>
-                <th style={{ width: '1.5rem' }}></th>
                 <th style={{ width: '1.5rem' }}></th>
                 <th>Lote</th><th>Vol.</th><th>Mina</th><th>Fecha</th>
                 <th style={{ textAlign: 'right' }}>T. Aportadas</th>
@@ -917,19 +866,16 @@ function ProcesamientoTab() {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={canWrite ? 11 : 10} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Cargando…</td></tr>
+                <tr><td colSpan={canWrite ? 10 : 9} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Cargando…</td></tr>
               ) : error ? (
-                <tr><td colSpan={canWrite ? 11 : 10} style={{ textAlign: 'center', color: 'var(--rose-600)', padding: '2rem' }}>{error} · <button onClick={load} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button></td></tr>
-              ) : selection.visibleItems.length === 0 ? (
-                <tr><td colSpan={canWrite ? 11 : 10} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Sin registros</td></tr>
-              ) : selection.visibleItems.map(m => {
+                <tr><td colSpan={canWrite ? 10 : 9} style={{ textAlign: 'center', color: 'var(--rose-600)', padding: '2rem' }}>{error} · <button onClick={load} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button></td></tr>
+              ) : filtrados.length === 0 ? (
+                <tr><td colSpan={canWrite ? 10 : 9} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Sin registros</td></tr>
+              ) : pagProc.filas.map(m => {
                 const isExp = expandedRow === m.id_entrada
                 return (
                   <React.Fragment key={m.id_entrada}>
                     <tr style={{ cursor: 'pointer', ...(isExp ? { background: 'var(--slate-50)' } : {}) }} onClick={() => setExpandedRow(isExp ? null : m.id_entrada)}>
-                      <td onClick={e => e.stopPropagation()}>
-                        <input type="checkbox" checked={selection.isSelected(m)} onChange={() => selection.toggle(m)} />
-                      </td>
                       <td style={{ color: 'var(--text-muted)' }}>{isExp ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}</td>
                       <td style={{ fontWeight: 700 }} className="mono">{m.codigo_lote}</td>
                       <td className="mono" style={{ fontSize: 'var(--fs-sm)' }}>{m.numero_volqueta}</td>
@@ -947,7 +893,7 @@ function ProcesamientoTab() {
                     </tr>
                     {isExp && (
                       <tr>
-                        <td colSpan={canWrite ? 11 : 10} style={{ padding: '0.85rem 1.25rem', background: '#fafaf9' }}>
+                        <td colSpan={canWrite ? 10 : 9} style={{ padding: '0.85rem 1.25rem', background: '#fafaf9' }}>
                           <div style={{ fontWeight: 700, fontSize: 'var(--fs-sm)', marginBottom: '0.5rem', color: 'var(--amber-800)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                             <FlaskConical size={14}/> Análisis del material ({m.analisis.length})
                           </div>
@@ -987,15 +933,16 @@ function ProcesamientoTab() {
             {!loading && !error && filtrados.length > 0 && (
               <tfoot>
                 <tr style={{ fontWeight: 700 }}>
-                  <td colSpan={6}>Total ({filtrados.length})</td>
+                  <td colSpan={5}>Total ({filtrados.length})</td>
                   <td style={{ textAlign: 'right' }} className="mono">{totalHum.toFixed(3)} t</td>
                   <td style={{ textAlign: 'right' }} className="mono">{totalSec.toFixed(4)} t</td>
-                  <td colSpan={canWrite ? 3 : 2} />
+                  <td colSpan={canWrite ? 2 : 1} />
                 </tr>
               </tfoot>
             )}
           </table>
         </div>
+        {pagProc.mostrar && <Pagination {...pagProc.props} />}
       </Card>
     </>
   )
@@ -1004,7 +951,7 @@ function ProcesamientoTab() {
 // ── Página principal ───────────────────────────────────────────────
 export function ProcesamientoApiPage() {
   const canWrite = useCanWrite('materiales')
-  const [tab, setTab] = useState<Tab>('lotes')
+  const [tab, setTab] = useTabParam<Tab>(['lotes', 'procesamiento'])
 
   return (
     <div className="page">

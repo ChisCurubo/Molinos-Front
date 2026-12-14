@@ -41,6 +41,7 @@ export interface MulaDespacho {
   total_pagado?: Dec
   saldo_pendiente?: Dec
   estado_pago?: EstadoCuentaPago | string
+  fecha_ultimo_pago?: string | null
 }
 
 // ─── KPIs (/resumen) ───────────────────────────────────────────────────────────
@@ -115,6 +116,9 @@ export interface CrearAbonoMulaProveedorPayload {
   metodo_pago?: MetodoPagoMula | string
   // Si se manda y la cuenta no está exenta, el backend cobra el 4×1000 solo.
   id_cuenta_bancaria?: number
+  // IDs de VIAJE: el abono cubre solo los despachos de esos viajes (más viejo primero).
+  // 409 si un viaje no es del proveedor, no está vinculado o no tiene saldo. Sin él, reparte entre todo lo pendiente.
+  ids_viaje?: number[]
 }
 export interface CuentaAplicada {
   id_cuenta: number

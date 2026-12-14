@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowDownCircle, Banknote, ChevronLeft, ChevronRight, FileText, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { SortTh, toggleSort, type SortState } from '@/components/common/SortTh'
+import { Pagination } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
+import { EmptyState } from '@/components/common/Page'
+import { InfoTip } from '@/components/ui'
+import { FilterBar, FilterSep, MonthSwitcher } from '@/components/common/FilterBar'
+import { ArrowDownCircle, Banknote, FileText, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Button, Card, Input, KpiTile, Modal, Select, useToast } from '@/components/ui'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
@@ -21,23 +27,6 @@ import { abrirUrl } from '@/utils/safeUrl'
 
 const cop = formatCOP
 const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
-// ── Orden de tabla por columna, clic para alternar asc/desc — reusado en
-// las pestañas Ingresos y Cuentas. ──
-type SortDir = 'asc' | 'desc'
-interface SortState { key: string; dir: SortDir }
-function toggleSort(current: SortState, key: string): SortState {
-  return current.key === key ? { key, dir: current.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }
-}
-function SortTh({ label, sortKey, sort, onSort, align }: { label: string; sortKey: string; sort: SortState; onSort: (k: string) => void; align?: 'right' }) {
-  const active = sort.key === sortKey
-  return (
-    <th style={{ textAlign: align, cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }} onClick={() => onSort(sortKey)}>
-      {label}
-      {active && <span style={{ fontSize: '0.7em', marginLeft: 3 }}>{sort.dir === 'asc' ? '▲' : '▼'}</span>}
-    </th>
-  )
-}
-
 type TipoDeudor = '' | 'minero' | 'dueno' | 'empleado' | 'proveedor'
 const TIPO_DEUDOR_OPTS = [
   { value: '',          label: '— Sin deudor asignado —' },
@@ -117,11 +106,6 @@ export function CxCApiPage() {
   const now = new Date()
   const [mes, setMes] = useState(now.getMonth() + 1)
   const [anio, setAnio] = useState(now.getFullYear())
-  const shiftMonth = (delta: number) => {
-    const d = new Date(anio, mes - 1 + delta, 1)
-    setMes(d.getMonth() + 1); setAnio(d.getFullYear())
-  }
-  const esMesActual = mes === now.getMonth() + 1 && anio === now.getFullYear()
 
   const categorias = useCategoriasCxc()
   const [page, setPage] = useState(1)
@@ -257,32 +241,17 @@ export function CxCApiPage() {
 
       {tab === 'cuentas' && (
         <>
-          <div className="callout" style={{ marginBottom: '1rem', display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 'var(--fs-sm)' }}>
-            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2, color: 'var(--amber-700)' }} />
-            <span>
-              Cuentas por cobrar a clientes (ej. venta de concentrado). Una cuenta nace pendiente — usa "Abonar" para registrar cada cobro con su
-              comprobante, igual que en Cuentas por pagar.
-            </span>
-          </div>
+          <InfoTip>Cuentas por cobrar a clientes (ej. venta de concentrado). Una cuenta nace pendiente — usa "Abonar" para registrar cada cobro con su
+              comprobante, igual que en Cuentas por pagar.</InfoTip>
 
           <div className="grid grid--kpi" style={{ marginBottom: '1rem' }}>
             <KpiTile label="Cuentas" value={cuentas.length} icon={<ArrowDownCircle size={16} />} accent="emerald" />
             <KpiTile label="Saldo por cobrar" value={cop(totalSaldo)} accent="rose" />
           </div>
 
-          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem', padding: '0.75rem 1rem', background: '#fafaf9', border: '1px solid #e5e7eb', borderRadius: 'var(--radius-md)' }}>
-            <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
-              <button type="button" onClick={() => shiftMonth(-1)} title="Mes anterior"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: 'pointer' }}>
-                <ChevronLeft size={18} />
-              </button>
-              <span style={{ fontWeight: 700, minWidth: '11rem', textAlign: 'center' }}>{MESES[mes - 1]} {anio}{esMesActual && <span className="badge badge--warning" style={{ marginLeft: '0.5rem' }}>Actual</span>}</span>
-              <button type="button" onClick={() => shiftMonth(1)} disabled={esMesActual} title="Mes siguiente"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: esMesActual ? 'not-allowed' : 'pointer', color: esMesActual ? 'var(--text-faint)' : 'var(--text)' }}>
-                <ChevronRight size={18} />
-              </button>
-            </div>
-            <div style={{ width: 1, height: 30, background: '#e5e7eb' }} />
+          <FilterBar>
+            <MonthSwitcher mes={mes} anio={anio} onChange={(m, a) => { setMes(m); setAnio(a) }} />
+            <FilterSep />
             <select className="field__select" style={{ maxWidth: '13rem' }} value={fCategoriaCxc} onChange={e => setFCategoriaCxc(e.target.value === '' ? '' : Number(e.target.value))}>
               <option value="">Todas las categorías</option>
               {categorias.data.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
@@ -295,7 +264,7 @@ export function CxCApiPage() {
             </div>
             <Input label="Buscar" placeholder="Concepto o deudor…" value={buscaCxc} onChange={e => setBuscaCxc(e.target.value)} style={{ maxWidth: '16rem' }} />
             <Button variant="secondary" size="sm" icon={<RefreshCw size={14} />} onClick={load} style={{ marginLeft: 'auto' }}>Refrescar</Button>
-          </div>
+          </FilterBar>
 
           <Card title={`Cuentas por cobrar — ${cuentaSubTab === 'cobradas' ? 'Cobradas' : 'Pendientes'} (${cuentasVisibles.length})`}>
             <div className="table-wrap">
@@ -314,9 +283,7 @@ export function CxCApiPage() {
                       {error} · <button onClick={load} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button>
                     </td></tr>
                   ) : cuentasVisibles.length === 0 ? (
-                    <tr><td colSpan={canWrite ? 4 : 3} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                      Sin cuentas {cuentaSubTab === 'cobradas' ? 'cobradas' : 'pendientes'} para {MESES[mes - 1]} {anio}.
-                    </td></tr>
+                    <tr><td colSpan={canWrite ? 4 : 3}><EmptyState title={`Sin cuentas ${cuentaSubTab === 'cobradas' ? 'cobradas' : 'pendientes'} en ${MESES[mes - 1]} ${anio}`} hint={buscaCxc ? 'Prueba con otra búsqueda.' : 'Cambia de mes para ver otras cuentas.'} /></td></tr>
                   ) : cuentasVisibles.map(c => (
                     <tr key={c.id}>
                       <td>
@@ -348,13 +315,7 @@ export function CxCApiPage() {
                 </tbody>
               </table>
             </div>
-            {resp && resp.pagination.total_pages > 1 && (
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem', alignItems: 'center', marginTop: '0.75rem' }}>
-                <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Anterior</Button>
-                <span style={{ fontSize: 'var(--fs-sm)' }}>Página {resp.pagination.page} de {resp.pagination.total_pages}</span>
-                <Button size="sm" variant="secondary" disabled={page >= resp.pagination.total_pages} onClick={() => setPage(p => p + 1)}>Siguiente</Button>
-              </div>
-            )}
+            {resp && resp.pagination.total_pages > 1 && <Pagination pagina={page} paginas={resp.pagination.total_pages} total={resp.pagination.total} porPagina={50} onChange={setPage} />}
           </Card>
         </>
       )}
@@ -433,11 +394,6 @@ function IngresosDirectosTab({ canWrite }: { canWrite: boolean }) {
   const now = new Date()
   const [mes, setMes] = useState(now.getMonth() + 1)
   const [anio, setAnio] = useState(now.getFullYear())
-  const esMesActual = mes === now.getMonth() + 1 && anio === now.getFullYear()
-  const shiftMonth = (delta: number) => {
-    const d = new Date(anio, mes - 1 + delta, 1)
-    setMes(d.getMonth() + 1); setAnio(d.getFullYear())
-  }
   const desde = `${anio}-${String(mes).padStart(2, '0')}-01`
   const hasta = `${anio}-${String(mes).padStart(2, '0')}-${new Date(anio, mes, 0).getDate()}`
 
@@ -475,6 +431,7 @@ function IngresosDirectosTab({ canWrite }: { canWrite: boolean }) {
     })
   }, [data, busca, sort])
   const total = useMemo(() => visibles.reduce((s, i) => s + num(i.valor), 0), [visibles])
+  const pag = usePaginado(visibles)
 
   const [modal, setModal] = useState<null | 'nuevo' | Ingreso>(null)
   const [form, setForm] = useState(emptyIngresoForm())
@@ -508,19 +465,9 @@ function IngresosDirectosTab({ canWrite }: { canWrite: boolean }) {
         <KpiTile label="Total del mes" value={cop(total)} accent="green" />
       </div>
 
-      <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem', padding: '0.75rem 1rem', background: '#fafaf9', border: '1px solid #e5e7eb', borderRadius: 'var(--radius-md)' }}>
-        <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
-          <button type="button" onClick={() => shiftMonth(-1)} title="Mes anterior"
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: 'pointer' }}>
-            <ChevronLeft size={18} />
-          </button>
-          <span style={{ fontWeight: 700, minWidth: '11rem', textAlign: 'center' }}>{MESES[mes - 1]} {anio}{esMesActual && <span className="badge badge--warning" style={{ marginLeft: '0.5rem' }}>Actual</span>}</span>
-          <button type="button" onClick={() => shiftMonth(1)} disabled={esMesActual} title="Mes siguiente"
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: esMesActual ? 'not-allowed' : 'pointer', color: esMesActual ? 'var(--text-faint)' : 'var(--text)' }}>
-            <ChevronRight size={18} />
-          </button>
-        </div>
-        <div style={{ width: 1, height: 30, background: '#e5e7eb' }} />
+      <FilterBar>
+        <MonthSwitcher mes={mes} anio={anio} onChange={(m, a) => { setMes(m); setAnio(a) }} />
+        <FilterSep />
         <select className="field__select" style={{ maxWidth: '13rem' }} value={fCategoria} onChange={e => setFCategoria(e.target.value === '' ? '' : Number(e.target.value))}>
           <option value="">Todas las categorías</option>
           {categorias.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
@@ -533,7 +480,7 @@ function IngresosDirectosTab({ canWrite }: { canWrite: boolean }) {
         <Input label="Buscar" placeholder="Concepto…" value={busca} onChange={e => setBusca(e.target.value)} style={{ maxWidth: '16rem' }} />
         <Button variant="secondary" size="sm" icon={<RefreshCw size={14} />} onClick={load}>Refrescar</Button>
         {canWrite && <Button size="sm" icon={<Plus size={16} />} onClick={abrirNuevo} style={{ marginLeft: 'auto' }}>Nuevo ingreso</Button>}
-      </div>
+      </FilterBar>
 
       <Card title={`Ingresos de ${MESES[mes - 1]} ${anio} (${visibles.length} de ${data.length})`}>
         <div className="table-wrap">
@@ -554,8 +501,8 @@ function IngresosDirectosTab({ canWrite }: { canWrite: boolean }) {
                   {error} · <button onClick={load} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button>
                 </td></tr>
               ) : visibles.length === 0 ? (
-                <tr><td colSpan={canWrite ? 7 : 6} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Sin ingresos para {MESES[mes - 1]} {anio}.</td></tr>
-              ) : visibles.map(i => {
+                <tr><td colSpan={canWrite ? 7 : 6}><EmptyState title={`Sin ingresos en ${MESES[mes - 1]} ${anio}`} hint="Cambia de mes o registra uno nuevo." /></td></tr>
+              ) : pag.filas.map(i => {
                 const automatico = i.id_prestamo_fin != null
                 return (
                   <tr key={i.id}>
@@ -585,6 +532,7 @@ function IngresosDirectosTab({ canWrite }: { canWrite: boolean }) {
             </tbody>
           </table>
         </div>
+        {pag.mostrar && <Pagination {...pag.props} />}
       </Card>
 
       <Modal open={modal !== null} title={modal === 'nuevo' ? 'Nuevo ingreso' : 'Editar ingreso'} onClose={() => setModal(null)}

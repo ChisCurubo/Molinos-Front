@@ -1,9 +1,9 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  AlertCircle, Banknote, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
-  FileText, HandCoins, ImageIcon, Pencil, Plus, RefreshCw, Trash2, Truck,
-} from 'lucide-react'
-import { Button, Card, Input, KpiTile, Modal, Select, useToast } from '@/components/ui'
+import { useTabParam } from '@/hooks/useTabParam'
+import { useSoloUna } from '@/hooks/useSoloUna'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Banknote, HandCoins, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Button, Card, Input, Modal, Pagination, Select, useToast, useConfirm } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
 import { CuentaBancariaSelect } from '@/components/common/CatalogSelectors'
@@ -15,24 +15,16 @@ import { formatCOP, formatDate, todayISO } from '@/utils/format'
 import { pagosApi, type Proveedor, type ProveedorPayload, type ProveedoresFiltro, type CategoriaProveedor } from '@/api/pagos'
 import {
   pagosMulasApi,
-  type MulaDespacho, type MulaDetalle, type MulasResumen, type AbonoMula,
-  type MetodoPagoMula, type EstadoCuentaPago, type MulaViajeTrazabilidad,
+  type MulaDespacho, type MulaDetalle, type AbonoMula, type MetodoPagoMula,
 } from '@/api/pagosMulas'
-import { abrirUrl, urlSegura } from '@/utils/safeUrl'
+import { ComprobanteLink, METODO_LABEL } from './pagoMulas/comun'
+import { esPendiente, pendiente, porProveedor, repartir, sobrante, viajeLabel, type GrupoProveedor } from './pagoMulas/agrupar'
+import { PorPagarTab } from './pagoMulas/PorPagarTab'
+import { PagadasTab } from './pagoMulas/PagadasTab'
+import { PorProveedorTab } from './pagoMulas/PorProveedorTab'
+import { TodosTab } from './pagoMulas/TodosTab'
 
 const cop = formatCOP
-
-// ── Helpers período ───────────────────────────────────────────
-const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
-function periodoLabel(yyyymm: string): string {
-  const [y, m] = yyyymm.split('-')
-  return `${MESES[Number(m) - 1]} ${y}`
-}
-function periodoEndDate(yyyymm: string): string {
-  const [y, m] = yyyymm.split('-').map(Number)
-  const d = new Date(y, m, 0)
-  return `${y}-${String(m).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
 
 const METODO_OPTS: { value: MetodoPagoMula; label: string }[] = [
   { value: 'transferencia',     label: 'Transferencia' },
@@ -42,41 +34,6 @@ const METODO_OPTS: { value: MetodoPagoMula; label: string }[] = [
   { value: 'descuento_nomina',  label: 'Descuento de nómina' },
   { value: 'otro',              label: 'Otro' },
 ]
-const METODO_LABEL = (m: string | null | undefined) => METODO_OPTS.find(o => o.value === m)?.label ?? (m ?? '—')
-const ESTADO_OPTS: { value: EstadoCuentaPago | 'todos'; label: string }[] = [
-  { value: 'todos',    label: 'Todos los estados' },
-  { value: 'pendiente', label: 'Pendiente' },
-  { value: 'parcial',   label: 'Parcial' },
-  { value: 'pagado',    label: 'Pagado' },
-  { value: 'anulado',   label: 'Anulado' },
-]
-const ESTADO_BADGE: Record<string, { label: string; cls: string }> = {
-  pagado:    { label: 'Pagado',    cls: 'badge--success' },
-  parcial:   { label: 'Parcial',   cls: 'badge--info'    },
-  pendiente: { label: 'Pendiente', cls: 'badge--warning' },
-  anulado:   { label: 'Anulado',   cls: 'badge--neutral' },
-}
-
-// ── Comprobante: chip clicable (abre en pestaña nueva) o texto muted si no hay ──
-function ComprobanteLink({ url }: { url?: string | null }) {
-  if (!url) return <span style={{ color: 'var(--text-faint)', fontSize: 'var(--fs-xs)' }}>Sin comprobante</span>
-  return (
-    <button
-      type="button"
-      onClick={() => abrirUrl(url)}
-      style={{
-        display: 'inline-flex', alignItems: 'center', gap: 4,
-        padding: '0.2rem 0.55rem', borderRadius: 999,
-        border: '1px solid #fde68a', background: '#fffbeb',
-        color: 'var(--amber-700)', fontSize: 'var(--fs-xs)', fontWeight: 600,
-        cursor: 'pointer', lineHeight: 1.4, whiteSpace: 'nowrap',
-      }}
-    >
-      <FileText size={12} /> Ver comprobante
-    </button>
-  )
-}
-
 interface AbonoForm { valor: string; fecha_abono: string; metodo_pago: MetodoPagoMula; comprobante: File | null; id_cuenta_bancaria: number | '' }
 const emptyAbono = (valor = ''): AbonoForm => ({ valor, fecha_abono: todayISO(), metodo_pago: 'transferencia', comprobante: null, id_cuenta_bancaria: '' })
 
@@ -180,109 +137,26 @@ function ViajeMulaSelect({ value, onChange, currentLabel }: {
   )
 }
 
-type PageTab = 'despachos' | 'proveedores' | 'viajes'
+type PageTab = 'por-pagar' | 'pagadas' | 'todos' | 'por-proveedor' | 'catalogo'
 
 export function PagoMulasApiPage() {
   const canWrite = useCanWrite('materiales')
   const toast = useToast()
-  const [tab, setTab] = useState<PageTab>('despachos')
+  const [tab, setTab] = useTabParam<PageTab>(['por-pagar', 'pagadas', 'todos', 'por-proveedor', 'catalogo'])
 
-  // ── Navegación de mes ────────────────────────────────────────
-  const currentMonth = todayISO().slice(0, 7)
-  const [selMonth, setSelMonth] = useState(currentMonth)
-  const mesStart = `${selMonth}-01`
-  const mesEnd = periodoEndDate(selMonth)
-  const shiftMonth = (delta: number) => {
-    const [y, m] = selMonth.split('-').map(Number)
-    const d = new Date(y, m - 1 + delta, 1)
-    setSelMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`)
-  }
-
-  // ── Filtros ──────────────────────────────────────────────────
-  const [fProveedor, setFProveedor] = useState<number | ''>('')
-  const [fEstado, setFEstado] = useState<EstadoCuentaPago | 'todos'>('todos')
-
-  // ── KPIs del período (/resumen) ──────────────────────────────
-  const [resumen, setResumen] = useState<MulasResumen | null>(null)
-  const [loadingResumen, setLoadingResumen] = useState(true)
-  const loadResumen = useCallback(() => {
-    setLoadingResumen(true)
-    pagosMulasApi.getResumen({ desde: mesStart, hasta: mesEnd, id_proveedor: fProveedor || undefined })
-      .then(setResumen)
-      .catch(e => toast.error(apiError(e).message))
-      .finally(() => setLoadingResumen(false))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mesStart, mesEnd, fProveedor])
-  useEffect(() => { loadResumen() }, [loadResumen])
-
-  // ── Listado de despachos ──────────────────────────────────────
+  // ── Todos los despachos (sin filtro de mes: lo pendiente no se esconde en meses viejos) ──
   const [despachos, setDespachos] = useState<MulaDespacho[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(() => {
     setLoading(true); setError(null)
-    pagosMulasApi.listar({
-      id_proveedor: fProveedor || undefined,
-      estado: fEstado !== 'todos' ? fEstado : undefined,
-    })
+    pagosMulasApi.listar()
       .then(rows => setDespachos(Array.isArray(rows) ? rows : []))
       .catch(e => setError(apiError(e).message))
       .finally(() => setLoading(false))
-  }, [fProveedor, fEstado])
+  }, [])
   useEffect(() => { load() }, [load])
-
-  const refreshAll = () => { load(); loadResumen() }
-
-  // Filtro de mes (la API no soporta desde/hasta en el listado; se filtra en cliente).
-  const despachosMes = useMemo(() => despachos.filter(d => {
-    const f = (d.fecha ?? '').slice(0, 10)
-    return f >= mesStart && f <= mesEnd
-  }), [despachos, mesStart, mesEnd])
-
-  // Agrupado por proveedor (cada despacho es su propia cuenta; se agrupa solo para la vista).
-  const grupos = useMemo(() => {
-    const map = new Map<number, { id_proveedor: number; proveedor: string; despachos: MulaDespacho[] }>()
-    for (const d of despachosMes) {
-      if (!map.has(d.id_proveedor)) map.set(d.id_proveedor, { id_proveedor: d.id_proveedor, proveedor: d.proveedor || `Proveedor #${d.id_proveedor}`, despachos: [] })
-      map.get(d.id_proveedor)!.despachos.push(d)
-    }
-    return [...map.values()].map(g => {
-      const totalFacturado = g.despachos.reduce((s, d) => s + num(d.valor), 0)
-      const totalPagado     = g.despachos.reduce((s, d) => s + num(d.total_pagado), 0)
-      const totalPendiente  = g.despachos.reduce((s, d) => s + num(d.saldo_pendiente), 0)
-      return { ...g, totalFacturado, totalPagado, totalPendiente }
-    }).sort((a, b) => b.totalPendiente - a.totalPendiente)
-  }, [despachosMes])
-
-  const [expanded, setExpanded] = useState<Set<number>>(new Set())
-
-  // ── Abonos por proveedor (para la sub-lista "Abonos registrados" del período) ──
-  // El backend limita el historial a 50 registros por página, así que cada proveedor
-  // trae su propio paginador (raro que se necesite, pero un proveedor muy activo en
-  // un mes podría superar 50 abonos).
-  interface AbonosPagina { abonos: AbonoMula[]; page: number; totalPages: number; total: number }
-  const [abonosCache, setAbonosCache] = useState<Map<number, AbonosPagina>>(new Map())
-  const [loadingAbonos, setLoadingAbonos] = useState<Set<number>>(new Set())
-  const loadAbonosProveedor = useCallback((idProveedor: number, page = 1) => {
-    setLoadingAbonos(p => new Set(p).add(idProveedor))
-    pagosMulasApi.getHistorial({ id_proveedor: idProveedor, desde: mesStart, hasta: mesEnd, page, limit: 50 })
-      .then(r => setAbonosCache(p => new Map(p).set(idProveedor, {
-        abonos: r.abonos ?? [], page: r.pagination?.page ?? 1,
-        totalPages: r.pagination?.total_pages ?? 1, total: r.pagination?.total ?? (r.abonos?.length ?? 0),
-      })))
-      .catch(e => toast.error(apiError(e).message))
-      .finally(() => setLoadingAbonos(p => { const n = new Set(p); n.delete(idProveedor); return n }))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mesStart, mesEnd])
-  useEffect(() => { setAbonosCache(new Map()); setExpanded(new Set()) }, [mesStart, mesEnd])
-  const invalidateAbonos = () => { setAbonosCache(new Map()); expanded.forEach(id => loadAbonosProveedor(id)) }
-
-  const toggleExpand = (id: number) => setExpanded(p => {
-    const n = new Set(p)
-    if (n.has(id)) n.delete(id)
-    else { n.add(id); if (!abonosCache.has(id)) loadAbonosProveedor(id) }
-    return n
-  })
+  const refreshAll = load
 
   // ── Despacho: crear / editar ──────────────────────────────────
   const [despachoModal, setDespachoModal] = useState(false)
@@ -365,32 +239,36 @@ export function PagoMulasApiPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detalleId])
 
-  // ── Abono: registrar (a nivel proveedor, cascada sobre sus despachos abiertos) ──
-  interface AbonoProveedorTarget { id_proveedor: number; proveedor: string; totalPendiente: number }
-  const [abonoTarget, setAbonoTarget] = useState<AbonoProveedorTarget | null>(null)
+  // ── Pago: a un proveedor, por monto (cascada) o limitado a los viajes marcados (ids_viaje) ──
+  interface PagoTarget { grupo: GrupoProveedor; seleccion: MulaDespacho[] }
+  const [pagoTarget, setPagoTarget] = useState<PagoTarget | null>(null)
   const [abonoForm, setAbonoForm] = useState<AbonoForm>(emptyAbono())
   const [savingAbono, setSavingAbono] = useState(false)
-  const abrirAbono = (target: AbonoProveedorTarget) => {
-    setAbonoTarget(target)
-    setAbonoForm(emptyAbono(target.totalPendiente > 0 ? String(Math.round(target.totalPendiente)) : ''))
+  const abrirPago = (grupo: GrupoProveedor, seleccion: MulaDespacho[]) => {
+    const base = seleccion.length ? seleccion : grupo.despachos.filter(esPendiente)
+    const suma = base.reduce((s, d) => s + pendiente(d), 0)
+    setPagoTarget({ grupo, seleccion })
+    setAbonoForm(emptyAbono(suma > 0 ? String(Math.round(suma)) : ''))
   }
+  // Despachos que cubriría el pago: los marcados, o todos los pendientes del proveedor.
+  const pagoBase = pagoTarget ? (pagoTarget.seleccion.length ? pagoTarget.seleccion : pagoTarget.grupo.despachos.filter(esPendiente)) : []
+  const pagoValor = Number(abonoForm.valor) || 0
   const guardarAbono = async () => {
-    if (!abonoTarget) return
-    const valor = Number(abonoForm.valor)
-    if (!(valor > 0)) { toast.error('El valor del abono debe ser mayor a 0'); return }
+    if (!pagoTarget) return
+    if (!(pagoValor > 0)) { toast.error('El valor del abono debe ser mayor a 0'); return }
     setSavingAbono(true)
     try {
-      const res = await pagosMulasApi.crearAbonoProveedor(abonoTarget.id_proveedor, {
-        valor,
+      const res = await pagosMulasApi.crearAbonoProveedor(pagoTarget.grupo.id_proveedor, {
+        valor: pagoValor,
         fecha_abono: abonoForm.fecha_abono, metodo_pago: abonoForm.metodo_pago,
         id_cuenta_bancaria: abonoForm.metodo_pago === 'efectivo' || abonoForm.id_cuenta_bancaria === '' ? undefined : abonoForm.id_cuenta_bancaria,
+        ids_viaje: pagoTarget.seleccion.length ? pagoTarget.seleccion.map(d => d.id_viaje as number) : undefined,
       }, abonoForm.comprobante)
       const nCuentas = res.aplicado_a?.length ?? 0
       const aFavor = num(res.saldo_a_favor_generado)
-      toast.success(`Abono aplicado a ${nCuentas} despacho${nCuentas === 1 ? '' : 's'} por ${cop(num(res.total_aplicado) || valor)}${aFavor > 0 ? ` · ${cop(aFavor)} quedó a favor` : ''}`)
-      setAbonoTarget(null)
+      toast.success(`Abono aplicado a ${nCuentas} despacho${nCuentas === 1 ? '' : 's'} por ${cop(num(res.total_aplicado) || pagoValor)}${aFavor > 0 ? ` · ${cop(aFavor)} quedó a favor` : ''}`)
+      setPagoTarget(null)
       refreshAll()
-      invalidateAbonos()
       if (detalleId != null) reloadDetalle()
     } catch (e) { toast.error(apiError(e).message) } finally { setSavingAbono(false) }
   }
@@ -418,240 +296,49 @@ export function PagoMulasApiPage() {
         observaciones: editAbonoForm.observaciones.trim() || undefined,
       }, editAbonoForm.comprobante)
       toast.success('Abono actualizado')
-      setEditAbono(null); await reloadDetalle(); refreshAll(); invalidateAbonos()
+      setEditAbono(null); await reloadDetalle(); refreshAll()
     } catch (e) { toast.error(apiError(e).message) } finally { setSavingEditAbono(false) }
   }
-  const eliminarAbono = async (idAbono: number) => {
-    if (!confirm('¿Eliminar este abono?')) return
-    try { await pagosMulasApi.eliminarAbono(idAbono); toast.success('Abono eliminado'); await reloadDetalle(); refreshAll(); invalidateAbonos() }
+  const confirmar = useConfirm()
+  const soloUna = useSoloUna()
+  const eliminarAbono = soloUna(async (idAbono: number) => {
+    if (!(await confirmar('¿Eliminar este abono?'))) return
+    try { await pagosMulasApi.eliminarAbono(idAbono); toast.success('Abono eliminado'); await reloadDetalle(); refreshAll() }
     catch (e) { toast.error(apiError(e).message) }
-  }
+  })
 
   // ── Render ────────────────────────────────────────────────────
+  const TABS: [PageTab, string][] = [['por-pagar', 'Por pagar'], ['pagadas', 'Pagadas'], ['todos', 'Todos'], ['por-proveedor', 'Por proveedor'], ['catalogo', 'Catálogo']]
   return (
     <div className="page">
       <PageHeader
         title="Pago de mulas"
-        subtitle="Despachos de concentrado por proveedor transportador — el abono se aplica en cascada sobre los despachos más antiguos del proveedor."
-        actions={canWrite && tab === 'despachos' && <Button icon={<Plus size={18} />} onClick={() => abrirNuevoDespacho()}>Registrar despacho</Button>}
+        subtitle="Lo que se debe a los proveedores transportadores, por viaje."
+        actions={canWrite && tab !== 'catalogo' && <Button icon={<Plus size={18} />} onClick={() => abrirNuevoDespacho()}>Registrar despacho</Button>}
       />
       {!canWrite && <ReadOnlyBanner />}
 
       <div className="segment" role="tablist" style={{ marginBottom: 18 }}>
-        <button role="tab" aria-selected={tab === 'despachos'}
-          className={`segment__btn ${tab === 'despachos' ? 'segment__btn--active' : ''}`}
-          onClick={() => setTab('despachos')}>Despachos y pagos</button>
-        <button role="tab" aria-selected={tab === 'proveedores'}
-          className={`segment__btn ${tab === 'proveedores' ? 'segment__btn--active' : ''}`}
-          onClick={() => setTab('proveedores')}>Proveedores</button>
-        <button role="tab" aria-selected={tab === 'viajes'}
-          className={`segment__btn ${tab === 'viajes' ? 'segment__btn--active' : ''}`}
-          onClick={() => setTab('viajes')}>Por viaje</button>
+        {TABS.map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={tab === k}
+            className={`segment__btn ${tab === k ? 'segment__btn--active' : ''}`}
+            onClick={() => setTab(k)}>{l}</button>
+        ))}
       </div>
 
-      {tab === 'despachos' && (
-        <>
-          <div className="grid grid--kpi" style={{ marginBottom: '1rem' }}>
-            <KpiTile label="Despachos"  value={loadingResumen ? '…' : (resumen?.total_despachos ?? 0)} icon={<Truck size={16} />} accent="emerald" />
-            <KpiTile label="Facturado"  value={cop(num(resumen?.valor_facturado_total))} accent="green" />
-            <KpiTile label="Pagado"     value={cop(num(resumen?.total_pagado))} accent="brown" />
-            <KpiTile label="Pendiente"  value={cop(num(resumen?.total_pendiente))} accent="rose" icon={<AlertCircle size={16} />} />
-          </div>
-
-          {resumen && num(resumen.retencion_total) > 0 && (
-            <div className="callout" style={{ marginBottom: '1rem', fontSize: 'var(--fs-sm)' }}>
-              Retención del período: <strong>{cop(num(resumen.retencion_total))}</strong>
-            </div>
-          )}
-
-          {/* Navegador de mes + filtros */}
-          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem', padding: '0.75rem 1rem', background: '#fafaf9', border: '1px solid #e5e7eb', borderRadius: 'var(--radius-md)' }}>
-            <span style={{ fontWeight: 700, fontSize: 'var(--fs-md)' }}>
-              {periodoLabel(selMonth)}{selMonth === currentMonth && <span className="badge badge--warning" style={{ marginLeft: '0.5rem' }}>Mes actual</span>}
-            </span>
-            <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
-              <button type="button" onClick={() => shiftMonth(-1)} title="Mes anterior"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: 'pointer', color: 'var(--text)' }}>
-                <ChevronLeft size={18} />
-              </button>
-              <input className="field__input" type="month" value={selMonth} max={currentMonth} onChange={e => { if (e.target.value) setSelMonth(e.target.value) }} style={{ maxWidth: '10rem' }} />
-              <button type="button" onClick={() => shiftMonth(1)} disabled={selMonth >= currentMonth} title="Mes siguiente"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: selMonth >= currentMonth ? 'not-allowed' : 'pointer', color: selMonth >= currentMonth ? 'var(--text-faint)' : 'var(--text)' }}>
-                <ChevronRight size={18} />
-              </button>
-              {selMonth !== currentMonth && <button type="button" onClick={() => setSelMonth(currentMonth)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--fs-sm)', color: 'var(--amber-700)', textDecoration: 'underline' }}>Hoy</button>}
-            </div>
-            <div style={{ width: 1, height: 30, background: '#e5e7eb' }} />
-            <div style={{ minWidth: '13rem' }}>
-              <ProveedorSelect value={fProveedor} onChange={setFProveedor} placeholder="Todos los proveedores" />
-            </div>
-            <select className="field__select" style={{ maxWidth: '11rem' }} value={fEstado} onChange={e => setFEstado(e.target.value as EstadoCuentaPago | 'todos')}>
-              {ESTADO_OPTS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-            <Button variant="secondary" size="sm" icon={<RefreshCw size={14} />} onClick={refreshAll} style={{ marginLeft: 'auto' }}>Refrescar</Button>
-          </div>
-
-          {loading ? (
-            <Card><p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2.5rem 0' }}>Cargando…</p></Card>
-          ) : error ? (
-            <Card><p style={{ textAlign: 'center', color: 'var(--rose-600)', padding: '2.5rem 0' }}>
-              {error} · <button onClick={load} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button>
-            </p></Card>
-          ) : grupos.length === 0 ? (
-            <Card title={periodoLabel(selMonth)}>
-              <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem 0' }}>Sin despachos en {periodoLabel(selMonth)}.</p>
-            </Card>
-          ) : grupos.map(g => {
-            const isOpen = expanded.has(g.id_proveedor)
-            const sc = g.totalPendiente
-            const semaforo = sc <= 0.01 ? '#16a34a' : g.totalPagado === 0 ? '#dc2626' : '#f59e0b'
-            const pct = g.totalFacturado > 0 ? Math.min(g.totalPagado / g.totalFacturado, 1) : (g.totalPagado > 0 ? 1 : 0)
-            return (
-              <div key={g.id_proveedor} style={{ border: '1px solid #e5e7eb', borderRadius: 'var(--radius-lg)', marginBottom: '0.85rem', overflow: 'hidden', background: '#fff' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.7rem 1rem', flexWrap: 'wrap', cursor: 'pointer', background: isOpen ? '#fafaf9' : '#fff' }}
-                  onClick={() => toggleExpand(g.id_proveedor)}>
-                  <span style={{ width: 12, height: 12, borderRadius: '50%', background: semaforo, flexShrink: 0 }} title={sc <= 0.01 ? 'Pagado' : g.totalPagado === 0 ? 'Sin abonos' : 'Abono parcial'} />
-                  <span style={{ fontWeight: 800, fontSize: 'var(--fs-md)' }}>{g.proveedor}</span>
-                  <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{g.despachos.length} despacho{g.despachos.length === 1 ? '' : 's'}</span>
-
-                  <div style={{ marginLeft: 'auto', display: 'flex', gap: '1.1rem', alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--fs-xs)' }}>
-                    <span>Facturado <strong>{cop(g.totalFacturado)}</strong></span>
-                    <span style={{ color: '#15803d' }}>Pagado <strong>{cop(g.totalPagado)}</strong></span>
-                    <div style={{ minWidth: 110 }}>
-                      <div style={{ height: 7, background: '#e5e7eb', borderRadius: 99, overflow: 'hidden' }}>
-                        <div style={{ height: '100%', width: `${Math.min(pct * 100, 100)}%`, background: pct >= 1 ? '#16a34a' : '#f59e0b', borderRadius: 99, transition: 'width .3s' }} />
-                      </div>
-                    </div>
-                    <span style={{ fontWeight: 800, color: sc > 0.01 ? '#b45309' : '#15803d', minWidth: 96, textAlign: 'right' }} className="mono">
-                      {sc <= 0.01 ? 'Al día' : cop(sc)}
-                      <div style={{ fontSize: '0.6rem', fontWeight: 500 }}>{sc > 0.01 ? 'por pagar' : ''}</div>
-                    </span>
-                    {canWrite && (
-                      <span onClick={e => e.stopPropagation()} style={{ display: 'flex', gap: 4 }}>
-                        <Button size="sm" variant="secondary" icon={<Plus size={13} />} title="Registrar despacho" onClick={() => abrirNuevoDespacho(g.id_proveedor)} />
-                        {sc > 0.01 && (
-                          <Button size="sm" icon={<HandCoins size={13} />} onClick={() => abrirAbono({ id_proveedor: g.id_proveedor, proveedor: g.proveedor, totalPendiente: g.totalPendiente })}>Abonar</Button>
-                        )}
-                      </span>
-                    )}
-                    {isOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-                  </div>
-                </div>
-
-                {isOpen && (
-                  <div style={{ borderTop: '1px solid #e5e7eb', padding: '0.75rem 1rem', background: '#fafaf9' }}>
-                    <div className="table-wrap">
-                      <table className="data-table" style={{ fontSize: 'var(--fs-sm)' }}>
-                        <thead><tr>
-                          <th>Fecha</th><th>Concepto</th><th>Factura</th>
-                          <th style={{ textAlign: 'right' }}>Valor</th>
-                          <th style={{ textAlign: 'right' }}>Retención</th>
-                          <th style={{ textAlign: 'right' }}>Pagado</th>
-                          <th style={{ textAlign: 'right' }}>Saldo</th>
-                          <th>Estado</th>
-                          {canWrite && <th></th>}
-                        </tr></thead>
-                        <tbody>
-                          {g.despachos.map(d => {
-                            const eb = ESTADO_BADGE[d.estado_pago ?? 'pendiente'] ?? { label: d.estado_pago ?? '—', cls: 'badge--neutral' }
-                            return (
-                              <tr key={d.id}>
-                                <td style={{ whiteSpace: 'nowrap' }}>{formatDate(d.fecha)}</td>
-                                <td>
-                                  <button className="link-btn" style={{ fontWeight: 600 }} onClick={() => abrirDetalle(d)}>{d.concepto || `Despacho #${d.id}`}</button>
-                                  {d.numero_viaje != null && <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Viaje #{String(d.numero_viaje)}</div>}
-                                </td>
-                                <td>
-                                  {d.factura_num && <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-xs)' }}>{d.factura_num} </span>}
-                                  {d.foto_factura_url && <a href={urlSegura(d.foto_factura_url) ?? undefined} target="_blank" rel="noopener noreferrer" title="Ver factura" style={{ color: 'var(--amber-700)' }}><ImageIcon size={13} style={{ verticalAlign: 'middle' }} /></a>}
-                                  {!d.factura_num && !d.foto_factura_url && <span style={{ color: 'var(--text-faint)' }}>—</span>}
-                                </td>
-                                <td style={{ textAlign: 'right' }} className="mono">{cop(num(d.valor))}</td>
-                                <td style={{ textAlign: 'right' }} className="mono">{num(d.retencion) > 0 ? cop(num(d.retencion)) : '—'}</td>
-                                <td style={{ textAlign: 'right', color: '#15803d' }} className="mono">{cop(num(d.total_pagado))}</td>
-                                <td style={{ textAlign: 'right', fontWeight: 700, color: num(d.saldo_pendiente) > 0.01 ? '#b45309' : '#15803d' }} className="mono">{num(d.saldo_pendiente) > 0.01 ? cop(num(d.saldo_pendiente)) : 'Al día'}</td>
-                                <td><span className={`badge ${eb.cls}`}>{eb.label}</span></td>
-                                {canWrite && (
-                                  <td>
-                                    <div className="row" style={{ gap: 4 }}>
-                                      <Button variant="secondary" size="sm" icon={<Pencil size={12} />} title="Editar" onClick={() => abrirEditarDespacho(d)} />
-                                      <Button variant="ghost" size="sm" icon={<Trash2 size={12} />} title="Eliminar" onClick={() => setDelDespacho(d)} />
-                                    </div>
-                                  </td>
-                                )}
-                              </tr>
-                            )
-                          })}
-                        </tbody>
-                        <tfoot>
-                          <tr style={{ fontWeight: 700 }}>
-                            <td colSpan={3}>Total</td>
-                            <td style={{ textAlign: 'right' }} className="mono">{cop(g.despachos.reduce((s, d) => s + num(d.valor), 0))}</td>
-                            <td style={{ textAlign: 'right' }} className="mono">{cop(g.despachos.reduce((s, d) => s + num(d.retencion), 0))}</td>
-                            <td style={{ textAlign: 'right' }} className="mono">{cop(g.totalPagado)}</td>
-                            <td style={{ textAlign: 'right' }} className="mono">{cop(g.totalPendiente)}</td>
-                            <td colSpan={canWrite ? 2 : 1} />
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-
-                    <div style={{ marginTop: '0.85rem' }}>
-                      <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <HandCoins size={13} /> Abonos registrados en {periodoLabel(selMonth)}
-                      </div>
-                      {loadingAbonos.has(g.id_proveedor) ? (
-                        <p style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-sm)' }}>Cargando…</p>
-                      ) : (abonosCache.get(g.id_proveedor)?.abonos.length ?? 0) === 0 ? (
-                        <em style={{ color: 'var(--text-faint)', fontSize: 'var(--fs-sm)' }}>Sin abonos registrados este mes.</em>
-                      ) : (
-                        <>
-                          <div className="table-wrap">
-                            <table className="data-table" style={{ fontSize: 'var(--fs-xs)' }}>
-                              <thead><tr><th>Fecha</th><th>Método</th><th style={{ textAlign: 'right' }}>Valor</th><th>Comprobante</th></tr></thead>
-                              <tbody>
-                                {abonosCache.get(g.id_proveedor)!.abonos.map(a => (
-                                  <tr key={a.id}>
-                                    <td style={{ whiteSpace: 'nowrap' }}>{formatDate(a.fecha_abono)}</td>
-                                    <td>{METODO_LABEL(a.metodo_pago)}</td>
-                                    <td style={{ textAlign: 'right', fontWeight: 700, color: '#15803d' }} className="mono">{cop(num(a.valor))}</td>
-                                    <td><ComprobanteLink url={a.comprobante_url} /></td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                          {abonosCache.get(g.id_proveedor)!.totalPages > 1 && (
-                            <div style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem', alignItems: 'center', marginTop: '0.5rem' }}>
-                              <Button size="sm" variant="secondary"
-                                disabled={abonosCache.get(g.id_proveedor)!.page <= 1}
-                                onClick={() => loadAbonosProveedor(g.id_proveedor, abonosCache.get(g.id_proveedor)!.page - 1)}>
-                                Anterior
-                              </Button>
-                              <span style={{ fontSize: 'var(--fs-xs)' }}>
-                                Página {abonosCache.get(g.id_proveedor)!.page} de {abonosCache.get(g.id_proveedor)!.totalPages}
-                              </span>
-                              <Button size="sm" variant="secondary"
-                                disabled={abonosCache.get(g.id_proveedor)!.page >= abonosCache.get(g.id_proveedor)!.totalPages}
-                                onClick={() => loadAbonosProveedor(g.id_proveedor, abonosCache.get(g.id_proveedor)!.page + 1)}>
-                                Siguiente
-                              </Button>
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </>
+      {tab === 'por-pagar' && (
+        <PorPagarTab canWrite={canWrite} despachos={despachos} loading={loading} error={error} onReintentar={load}
+          onPagar={abrirPago} onNuevo={abrirNuevoDespacho} onEditar={abrirEditarDespacho} onEliminar={setDelDespacho} onDetalle={abrirDetalle} />
       )}
-
-      {tab === 'proveedores' && <ProveedoresTab canWrite={canWrite} />}
-
-      {tab === 'viajes' && <ViajesTrazabilidadTab />}
+      {tab === 'pagadas' && <PagadasTab canWrite={canWrite} despachos={despachos} loading={loading} error={error} onReintentar={load} onDetalle={abrirDetalle} />}
+      {tab === 'todos' && (
+        <TodosTab canWrite={canWrite} despachos={despachos} loading={loading} error={error} onReintentar={load}
+          onPagar={abrirPago} onEditar={abrirEditarDespacho} onEliminar={setDelDespacho} onDetalle={abrirDetalle} />
+      )}
+      {tab === 'por-proveedor' && (
+        <PorProveedorTab canWrite={canWrite} despachos={despachos} loading={loading} error={error} onReintentar={load} onPagar={abrirPago} />
+      )}
+      {tab === 'catalogo' && <ProveedoresTab canWrite={canWrite} />}
 
       {/* ── Modal: Registrar / Editar despacho ── */}
       <Modal open={despachoModal} title={editDespacho ? `Editar despacho #${editDespacho.id}` : 'Registrar despacho'}
@@ -689,21 +376,31 @@ export function PagoMulasApiPage() {
       <ConfirmDeleteModal open={!!delDespacho} title="Eliminar despacho" itemLabel={delDespacho ? (delDespacho.concepto || `despacho #${delDespacho.id}`) : undefined}
         loading={deletingDespacho} onCancel={() => setDelDespacho(null)} onConfirm={confirmEliminarDespacho} />
 
-      {/* ── Modal: Registrar abono (a nivel proveedor, cascada) ── */}
-      <Modal open={abonoTarget != null} title={`Registrar abono — ${abonoTarget?.proveedor ?? ''}`}
-        onClose={() => setAbonoTarget(null)}
+      {/* ── Modal: Pagar (monto al proveedor o viajes marcados) ── */}
+      <Modal open={pagoTarget != null} title={`Pagar — ${pagoTarget?.grupo.proveedor ?? ''}`}
+        onClose={() => setPagoTarget(null)}
         footer={<>
-          <Button variant="secondary" onClick={() => setAbonoTarget(null)}>Cancelar</Button>
-          <Button icon={<Banknote size={16} />} onClick={guardarAbono} disabled={savingAbono || !(Number(abonoForm.valor) > 0)}>
-            {savingAbono ? 'Guardando…' : 'Registrar abono'}
+          <Button variant="secondary" onClick={() => setPagoTarget(null)}>Cancelar</Button>
+          <Button icon={<Banknote size={16} />} onClick={guardarAbono} disabled={savingAbono || !(pagoValor > 0)}>
+            {savingAbono ? 'Guardando…' : 'Registrar pago'}
           </Button>
         </>}>
-        {abonoTarget && (
+        {pagoTarget && (
           <div className="callout" style={{ marginBottom: '1rem' }}>
-            Saldo pendiente (todos los despachos): <strong style={{ color: 'var(--rose-700)' }}>{cop(Math.max(0, abonoTarget.totalPendiente))}</strong>
-            <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-faint)', marginTop: '0.25rem' }}>
-              Se aplica en cascada, empezando por el despacho más antiguo con deuda. Si sobra, queda como crédito a favor del proveedor.
-            </div>
+            {pagoTarget.seleccion.length > 0
+              ? <>Viajes marcados: <strong>{pagoTarget.seleccion.length}</strong> · falta <strong style={{ color: 'var(--rose-700)' }}>{cop(pagoBase.reduce((s, d) => s + pendiente(d), 0))}</strong></>
+              : <>Se le debe en total: <strong style={{ color: 'var(--rose-700)' }}>{cop(Math.max(0, pagoTarget.grupo.totalPendiente))}</strong></>}
+            {pagoValor > 0 && (
+              <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.1rem', fontSize: 'var(--fs-sm)' }}>
+                {repartir(pagoBase, pagoValor).filter(r => r.aplicado > 0).map(r => {
+                  const d = pagoBase.find(x => x.id === r.id)!
+                  return <li key={r.id}>{viajeLabel(d)}: <strong className="mono">{cop(r.aplicado)}</strong></li>
+                })}
+                {sobrante(pagoBase, pagoValor) > 0 && (
+                  <li>Sobran <strong className="mono">{cop(sobrante(pagoBase, pagoValor))}</strong>: quedan como saldo a favor.</li>
+                )}
+              </ul>
+            )}
           </div>
         )}
         <div className="grid grid--form">
@@ -758,12 +455,9 @@ export function PagoMulasApiPage() {
             {canWrite && num(detalle.saldo_pendiente) > 0.01 && detalle.estado_pago !== 'anulado' && (
               <div style={{ marginBottom: '0.75rem' }}>
                 <Button size="sm" icon={<HandCoins size={13} />}
-                  onClick={() => abrirAbono({ id_proveedor: detalle.id_proveedor, proveedor: detalle.proveedor ?? `#${detalle.id_proveedor}`, totalPendiente: num(detalle.saldo_pendiente) })}>
-                  Abonar al proveedor
+                  onClick={() => { const g = porProveedor(despachos).find(x => x.id_proveedor === detalle.id_proveedor); if (g) { setDetalleId(null); setDetalle(null); abrirPago(g, []) } }}>
+                  Pagar monto al proveedor
                 </Button>
-                <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-faint)', marginTop: '0.35rem' }}>
-                  El abono se aplica en cascada a todos los despachos pendientes de este proveedor, no solo a este.
-                </p>
               </div>
             )}
 
@@ -803,109 +497,6 @@ export function PagoMulasApiPage() {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// POR VIAJE — trazabilidad (GET /pagos/mulas/viajes): cada despacho vinculado
-// a un viaje, con su cuenta y los abonos aplicados sobre esa cuenta.
-// ════════════════════════════════════════════════════════════════════════════
-function ViajesTrazabilidadTab() {
-  const [data, setData] = useState<MulaViajeTrazabilidad[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [q, setQ] = useState('')
-  const load = useCallback(() => {
-    setLoading(true); setError(null)
-    pagosMulasApi.getViajesTrazabilidad()
-      .then(r => setData(Array.isArray(r) ? r : []))
-      .catch(e => setError(apiError(e).message))
-      .finally(() => setLoading(false))
-  }, [])
-  useEffect(() => { load() }, [load])
-
-  const filtered = useMemo(() => {
-    const term = q.trim().toLowerCase()
-    if (!term) return data
-    return data.filter(v => String(v.numero_viaje).toLowerCase().includes(term) || (v.proveedor ?? '').toLowerCase().includes(term))
-  }, [data, q])
-
-  const [expanded, setExpanded] = useState<Set<number>>(new Set())
-  const toggle = (id: number) => setExpanded(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })
-
-  return (
-    <>
-      <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem' }}>
-        <input className="field__input" placeholder="Buscar por N.° de viaje o proveedor…" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: '18rem' }} />
-        <Button variant="secondary" size="sm" icon={<RefreshCw size={14} />} onClick={load} style={{ marginLeft: 'auto' }}>Refrescar</Button>
-      </div>
-      <Card title={`Viajes despachados (${filtered.length})`}>
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead><tr>
-              <th>Viaje</th><th>Proveedor</th>
-              <th style={{ textAlign: 'right' }}>Valor</th>
-              <th style={{ textAlign: 'right' }}>Pagado</th>
-              <th style={{ textAlign: 'right' }}>Saldo</th>
-              <th>Estado</th><th></th>
-            </tr></thead>
-            <tbody>
-              {loading ? (
-                <tr><td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Cargando…</td></tr>
-              ) : error ? (
-                <tr><td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--rose-600)' }}>
-                  {error} · <button onClick={load} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button>
-                </td></tr>
-              ) : filtered.length === 0 ? (
-                <tr><td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Sin viajes despachados todavía.</td></tr>
-              ) : filtered.map(v => {
-                const isOpen = expanded.has(v.id_mula)
-                const eb = ESTADO_BADGE[v.estado ?? 'pendiente'] ?? { label: String(v.estado ?? '—'), cls: 'badge--neutral' }
-                return (
-                  <Fragment key={v.id_mula}>
-                    <tr style={{ cursor: 'pointer' }} onClick={() => toggle(v.id_mula)}>
-                      <td style={{ fontWeight: 700 }}>#{String(v.numero_viaje)}</td>
-                      <td>{v.proveedor}</td>
-                      <td style={{ textAlign: 'right' }} className="mono">{cop(num(v.valor_total))}</td>
-                      <td style={{ textAlign: 'right', color: '#15803d' }} className="mono">{cop(num(v.valor_pagado))}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 700, color: num(v.saldo) > 0.01 ? '#b45309' : '#15803d' }} className="mono">
-                        {num(v.saldo) > 0.01 ? cop(num(v.saldo)) : 'Al día'}
-                      </td>
-                      <td><span className={`badge ${eb.cls}`}>{eb.label}</span></td>
-                      <td>{isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</td>
-                    </tr>
-                    {isOpen && (
-                      <tr>
-                        <td colSpan={7} style={{ background: '#fafaf9', padding: '0.6rem 1rem' }}>
-                          <div style={{ fontSize: 'var(--fs-xs)', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '0.35rem' }}>
-                            Abonos aplicados a esta cuenta ({v.abonos?.length ?? 0})
-                          </div>
-                          {(v.abonos?.length ?? 0) === 0 ? (
-                            <em style={{ color: 'var(--text-faint)', fontSize: 'var(--fs-sm)' }}>Sin abonos aplicados todavía.</em>
-                          ) : (
-                            <table className="data-table" style={{ fontSize: 'var(--fs-xs)' }}>
-                              <thead><tr><th style={{ textAlign: 'right' }}>Valor</th><th>Comprobante</th></tr></thead>
-                              <tbody>
-                                {v.abonos.map(a => (
-                                  <tr key={a.id}>
-                                    <td style={{ textAlign: 'right', fontWeight: 700, color: '#15803d' }} className="mono">{cop(num(a.valor))}</td>
-                                    <td><ComprobanteLink url={a.comprobante_url} /></td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          )}
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-    </>
-  )
-}
-
-// ════════════════════════════════════════════════════════════════════════════
 // PROVEEDORES — catálogo (nombre, categoría, contacto) usado por los despachos
 // ════════════════════════════════════════════════════════════════════════════
 const emptyProveedorForm = () => ({ nombre: '', id_categoria: '' as number | '', alias: '', contacto: '', telefono: '', ciudad: '', compra_realizada: '', nequi: false, estado: 'activo' })
@@ -917,6 +508,7 @@ function ProveedoresTab({ canWrite }: { canWrite: boolean }) {
   const [q, setQ] = useState('')
   const categorias = useCategoriasProveedor()
   const { data, loading, error, reload } = useProveedores({ id_categoria: fCategoria || undefined, estado: fEstado !== 'todos' ? fEstado : undefined, q: q || undefined })
+  const pagProv = usePaginado(data)
 
   const [modal, setModal] = useState<null | 'nuevo' | number>(null)
   const [saving, setSaving] = useState(false)
@@ -989,7 +581,7 @@ function ProveedoresTab({ canWrite }: { canWrite: boolean }) {
                 </td></tr>
               ) : data.length === 0 ? (
                 <tr><td colSpan={canWrite ? 8 : 7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Sin proveedores</td></tr>
-              ) : data.map(p => (
+              ) : pagProv.filas.map(p => (
                 <tr key={p.id}>
                   <td style={{ fontWeight: 700 }}>{p.nombre}</td>
                   <td>{p.categoria ?? '—'}</td>
@@ -1001,8 +593,8 @@ function ProveedoresTab({ canWrite }: { canWrite: boolean }) {
                   {canWrite && (
                     <td>
                       <div className="row" style={{ gap: 4 }}>
-                        <Button variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(p)} />
-                        <Button variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => setDelProveedor(p)} />
+                        <Button aria-label="Editar" variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(p)} />
+                        <Button aria-label="Eliminar" variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => setDelProveedor(p)} />
                       </div>
                     </td>
                   )}
@@ -1011,6 +603,7 @@ function ProveedoresTab({ canWrite }: { canWrite: boolean }) {
             </tbody>
           </table>
         </div>
+        {pagProv.mostrar && <Pagination {...pagProv.props} />}
       </Card>
 
       <Modal open={modal !== null} title={modal === 'nuevo' ? 'Nuevo proveedor' : 'Editar proveedor'} onClose={() => setModal(null)}

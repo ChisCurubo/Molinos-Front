@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Pagination } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button, Card, Input, Modal, Select, useToast } from '@/components/ui'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
@@ -135,6 +137,7 @@ function ProveedoresTab({ canWrite, categorias }: { canWrite: boolean; categoria
     } finally { setDeleting(false) }
   }
 
+  const pag = usePaginado(data)
   return (
     <>
       <div className="segment" role="tablist" style={{ marginBottom: '0.75rem', flexWrap: 'wrap' }}>
@@ -176,7 +179,7 @@ function ProveedoresTab({ canWrite, categorias }: { canWrite: boolean; categoria
                 </td></tr>
               ) : data.length === 0 ? (
                 <tr><td colSpan={canWrite ? 4 : 3} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Sin proveedores</td></tr>
-              ) : data.map(p => (
+              ) : pag.filas.map(p => (
                 <tr key={p.id}>
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', flexWrap: 'wrap' }}>
@@ -208,6 +211,7 @@ function ProveedoresTab({ canWrite, categorias }: { canWrite: boolean; categoria
             </tbody>
           </table>
         </div>
+          {pag.mostrar && <Pagination {...pag.props} />}
       </Card>
 
       <Modal open={modal !== null} title={modal === 'nuevo' ? 'Nuevo proveedor' : 'Editar proveedor'} onClose={() => setModal(null)}

@@ -5,6 +5,7 @@
 // Elegir una cuenta no exenta en un abono dispara el 4×1000 automático en el
 // backend (ver src/api/pagosImpuestos.ts y la pestaña "4×1000" en Impuestos).
 import { useEffect, useState } from 'react'
+import { InfoTip } from '@/components/ui'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button, Card, Checkbox, Input, Modal, Select, useToast } from '@/components/ui'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
@@ -92,10 +93,8 @@ export function CuentasBancariasTab({ canWrite }: { canWrite: boolean }) {
 
   return (
     <>
-      <div className="callout" style={{ marginBottom: '1rem', fontSize: 'var(--fs-sm)' }}>
-        Cuentas reales de la empresa (o de un empleado autorizado) desde donde sale o entra la plata. Al abonar/pagar en cualquier módulo,
-        elegir una de estas cuentas deja trazabilidad de a dónde fue el dinero y, si no está exenta, el banco cobra el 4×1000 automático.
-      </div>
+      <InfoTip>Cuentas reales de la empresa (o de un empleado autorizado) desde donde sale o entra la plata. Al abonar/pagar en cualquier módulo,
+        elegir una de estas cuentas deja trazabilidad de a dónde fue el dinero y, si no está exenta, el banco cobra el 4×1000 automático.</InfoTip>
 
       <Card title={`Cuentas bancarias (${cuentas.data.length})`} actions={canWrite && <Button size="sm" icon={<Plus size={16} />} onClick={abrirNueva}>Nueva cuenta</Button>}>
         <div className="table-wrap">

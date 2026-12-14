@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowLeft, Calculator, Droplets, Settings2, Ship } from 'lucide-react'
+import { ArrowLeft, Calculator, Container, Droplets, Settings2, Ship, Truck } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { Button, Input } from '@/components/ui'
@@ -18,7 +18,9 @@ interface ModuloDef {
 const MODULOS: ModuloDef[] = [
   { id: 'admin',    label: 'ADMIN',    sub: 'David — Panel completo', icon: Settings2,  color: 'green', email: 'david@molinosdecolombia.com',   to: '/' },
   { id: 'victoria', label: 'VICTORIA', sub: 'Módulo de agua',         icon: Droplets,   color: 'info',  email: 'vicky@molinosdecolombia.com',   to: '/' },
-  { id: 'juliana',  label: 'JULIANA',  sub: 'Costos y maquila',       icon: Calculator, color: 'amber', email: 'juliana@molinosdecolombia.com', to: '/' },
+  { id: 'valeria',  label: 'VALERIA',  sub: 'Agua y volquetas',       icon: Truck,      color: 'info',  email: 'valeria@molinosdecolombia.com',                      to: '/' },
+  { id: 'mafe',     label: 'MAFE',     sub: 'Mulas y agua',           icon: Container,  color: 'amber', email: 'mafe@molinosdecolombia.com',    to: '/' },
+  { id: 'juliana', label: 'JULIANA',  sub: 'Costos y maquila',       icon: Calculator, color: 'amber', email: 'juliana@molinosdecolombia.com', to: '/' },
   { id: 'angela',   label: 'ANGELA',   sub: 'Importaciones',          icon: Ship,       color: 'brown', email: 'angela@molinosdecolombia.com',  to: '/' },
 ]
 

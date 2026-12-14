@@ -1,16 +1,19 @@
+import { Fragment } from 'react'
 import { NavLink } from 'react-router-dom'
 import {
   Anchor, ArrowDownCircle, BarChart3, Banknote, Boxes, Building2, CalendarDays, CircleDollarSign, ClipboardList, Cloud, Container, Droplets, Factory,
-  FileSpreadsheet, FlaskConical, Fuel, HandCoins, Handshake, Home, Landmark, Layers, Mountain, Package, PackagePlus, Receipt, Scale, Send,
+  FileSpreadsheet, FlaskConical, Fuel, Handshake, Home, Landmark, Layers, Mountain, Package, PackagePlus, Receipt, Scale, Send,
   Ship, TrendingUp, Truck, UserCog, Users2, Wallet, type LucideIcon,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { canView, ROLES, type ModuleKey } from '@/auth/permissions'
+import { canAccessPath, canView, ROLES, type ModuleKey } from '@/auth/permissions'
 
 interface NavLeaf {
   to: string
   label: string
   icon: LucideIcon
+  /** Subtítulo que se muestra encima de este ítem (agrupa los de abajo). */
+  heading?: string
 }
 interface NavGroup {
   module: ModuleKey
@@ -19,23 +22,23 @@ interface NavGroup {
   items: NavLeaf[]
 }
 
-const GROUPS: NavGroup[] = [
+export const GROUPS: NavGroup[] = [
   {
     module: 'materiales',
     label: 'Materiales',
     icon: Cloud,
     items: [
-      { to: '/materiales/entradas-api',   label: 'Entradas de material',   icon: PackagePlus  },
+      { to: '/materiales/entradas-api',   label: 'Entradas de material',   icon: PackagePlus, heading: 'Operación' },
       { to: '/materiales/volquetas-api',  label: 'Volquetas',              icon: Truck        },
       { to: '/materiales/analisis-api',   label: 'Análisis y laboratorio', icon: FlaskConical },
       { to: '/materiales/procesamiento-api', label: 'Procesamiento',       icon: Layers       },
-      { to: '/materiales/inventario-api', label: 'Inventario material',    icon: Package      },
-      { to: '/materiales/inventario-productos-api', label: 'Inventario de productos', icon: Boxes },
       { to: '/materiales/viajes-material-api', label: 'Viajes material',   icon: Send         },
-      { to: '/materiales/pago-material-api', label: 'Pago de material',    icon: Banknote     },
-      { to: '/materiales/pago-mulas-api', label: 'Pago de mulas',          icon: Container    },
-      { to: '/materiales/catalogos-api',  label: 'Catálogos',              icon: Mountain     },
       { to: '/materiales/viajes-agua-api', label: 'Viajes de agua',        icon: Droplets     },
+      { to: '/materiales/inventario-api', label: 'Inventario material',    icon: Package,     heading: 'Inventario' },
+      { to: '/materiales/inventario-productos-api', label: 'Inventario de productos', icon: Boxes },
+      { to: '/materiales/pago-material-api', label: 'Pago de material',    icon: Banknote,    heading: 'Pagos' },
+      { to: '/materiales/pago-mulas-api', label: 'Pago de mulas',          icon: Container    },
+      { to: '/materiales/catalogos-api',  label: 'Catálogos',              icon: Mountain,    heading: 'Configuración' },
       { to: '/materiales/plantillas',     label: 'Plantillas',             icon: FileSpreadsheet },
     ],
   },
@@ -44,27 +47,17 @@ const GROUPS: NavGroup[] = [
     label: 'Pagos y finanzas',
     icon: Cloud,
     items: [
+      { to: '/finanzas/tesoreria-api',   label: 'Tesorería',           icon: Scale,   heading: 'Dinero' },
       { to: '/finanzas/cxp-api',         label: 'Gastos',              icon: Wallet          },
       { to: '/finanzas/cxc-api',         label: 'Ingresos',            icon: ArrowDownCircle },
-      { to: '/finanzas/combustible-api', label: 'Combustible',        icon: Fuel            },
-      { to: '/finanzas/anticipos-api',   label: 'Adelantos a terceros', icon: CircleDollarSign },
-      { to: '/finanzas/proveedores-api', label: 'Proveedores',        icon: Users2          },
-      { to: '/finanzas/nominas-api',     label: 'Empleados y nómina', icon: UserCog         },
-      { to: '/finanzas/calendario-turnos-api', label: 'Calendario de turnos', icon: CalendarDays },
-      { to: '/finanzas/prestamos-api',   label: 'Préstamos financieros', icon: Landmark      },
-      { to: '/finanzas/alquileres-api',  label: 'Alquileres',          icon: Building2       },
-      { to: '/finanzas/tesoreria-api',   label: 'Tesorería',           icon: Scale           },
       { to: '/finanzas/impuestos-api',   label: 'Impuestos',           icon: Receipt         },
-    ],
-  },
-  {
-    module: 'nomina',
-    label: 'Nómina',
-    icon: Users2,
-    items: [
-      { to: '/nomina',            label: 'Empleados y préstamos', icon: HandCoins    },
-      { to: '/nomina/calendario', label: 'Calendario de turnos',  icon: CalendarDays },
-      { to: '/nomina/informes',   label: 'Informes de nómina',    icon: BarChart3    },
+      { to: '/finanzas/combustible-api', label: 'Combustible',         icon: Fuel,    heading: 'Operación' },
+      { to: '/finanzas/alquileres-api',  label: 'Alquileres',          icon: Building2       },
+      { to: '/finanzas/anticipos-api',   label: 'Adelantos a terceros', icon: CircleDollarSign },
+      { to: '/finanzas/proveedores-api', label: 'Proveedores',         icon: Users2          },
+      { to: '/finanzas/nominas-api',     label: 'Empleados y nómina',  icon: UserCog, heading: 'Personas' },
+      { to: '/finanzas/calendario-turnos-api', label: 'Calendario de turnos', icon: CalendarDays },
+      { to: '/finanzas/prestamos-api',   label: 'Préstamos financieros', icon: Landmark, heading: 'Deuda' },
     ],
   },
   {
@@ -126,15 +119,20 @@ export function Sidebar({ open, onNavigate }: SidebarProps) {
             <g.icon size={16} aria-hidden="true" />
             {g.label}
           </div>
-          {g.items.map((it) => leaf(it, true))}
+          {g.items.filter((it) => canAccessPath(user.role, it.to)).map((it) => (
+            <Fragment key={it.to}>
+              {it.heading && <span className="sidebar__subheading">{it.heading}</span>}
+              {leaf(it, true)}
+            </Fragment>
+          ))}
         </div>
       ))}
 
-      {(canView(user.role, 'usuarios') || canView(user.role, 'powerbi')) && (
+      {(canView(user.role, 'usuarios') || canView(user.role, 'informes')) && (
         <>
           <span className="sidebar__section">Administración</span>
           {canView(user.role, 'usuarios') && leaf({ to: '/usuarios', label: 'Usuarios', icon: UserCog })}
-          {canView(user.role, 'powerbi') && leaf({ to: '/informes', label: 'Informes Power BI', icon: BarChart3 })}
+          {canView(user.role, 'informes') && leaf({ to: '/informes', label: 'Informes', icon: BarChart3 })}
         </>
       )}
 

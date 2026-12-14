@@ -1,8 +1,8 @@
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowRight, BarChart3, Boxes, CalendarDays, ClipboardList, Coins,
-  CreditCard, Factory, FileBarChart2, FlaskConical, HandCoins, Landmark, Layers, Mountain, Package,
-  PackagePlus, Send, Droplets, Truck, UserCog, Users2, Wallet,
+  ArrowRight, BarChart3, Boxes, ClipboardList, Coins,
+  CreditCard, Factory, FileBarChart2, FlaskConical, Landmark, Layers, Mountain, Package,
+  PackagePlus, Send, Droplets, Truck, UserCog, Wallet,
   type LucideIcon,
 } from 'lucide-react'
 import './dashboard.css'
@@ -29,17 +29,12 @@ const AREAS: Area[] = [
     { to:'/finanzas/prestamos-api', title:'Préstamos financieros', icon:Landmark,    variant:'brown'   },
     { to:'/finanzas/tesoreria-api', title:'Informes financieros',  icon:BarChart3,   variant:'info'    },
   ]},
-  { label:'Nómina', icon:Users2, links:[
-    { to:'/nomina',            title:'Empleados y préstamos',  icon:HandCoins,    variant:''        },
-    { to:'/nomina/calendario', title:'Calendario de turnos',   icon:CalendarDays, variant:'brown'   },
-    { to:'/nomina/informes',   title:'Informes de nómina',     icon:BarChart3,    variant:'info'    },
-  ]},
   { label:'Planta y producción', icon:Factory, links:[
     { to:'/planta/calendario', title:'Calendario de planta',   icon:ClipboardList, variant:'brown'  },
   ]},
   { label:'Administración', icon:UserCog, links:[
     { to:'/usuarios',           title:'Gestión de usuarios',    icon:UserCog,       variant:'emerald' },
-    { to:'/informes',           title:'Power BI',               icon:BarChart3,     variant:'info'    },
+    { to:'/informes',           title:'Informes',              icon:BarChart3,     variant:'info'    },
     { to:'/powerbi/generador',  title:'Generador de informes',  icon:FileBarChart2, variant:''        },
   ]},
 ]

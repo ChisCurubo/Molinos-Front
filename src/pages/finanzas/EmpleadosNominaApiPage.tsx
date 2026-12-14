@@ -1,6 +1,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Pagination } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
+import { InfoTip } from '@/components/ui'
 import {
-  Building2, CalendarClock, ChevronDown, ChevronRight, Gift, Landmark, Pencil, Plus, Trash2, UserCog, Users2, Wallet,
+  Building2, CalendarClock, ChevronDown, ChevronRight, Gift, Landmark, Pencil, Plus, Trash2, Users2, Wallet,
 } from 'lucide-react'
 import { Button, Card, Input, KpiTile, Modal, Select, useToast } from '@/components/ui'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
@@ -147,6 +150,7 @@ function PagosHistorialPanel({ idEmpleado }: { idEmpleado: number }) {
   useEffect(() => { load() }, [load])
 
   const total = data.reduce((s, h) => s + num(h.monto_neto ?? h.neto), 0)
+  const pag = usePaginado(data)
 
   return (
     <Card title={`Historial de pagos (${data.length})`}>
@@ -155,7 +159,7 @@ function PagosHistorialPanel({ idEmpleado }: { idEmpleado: number }) {
           <thead><tr><th>Fecha</th><th>Periodo</th><th style={{ textAlign: 'right' }}>Neto</th></tr></thead>
           <tbody>
             <TableState loading={loading} error={error} empty={data.length === 0} cols={3} onRetry={load} />
-            {!loading && !error && data.map(h => (
+            {!loading && !error && pag.filas.map(h => (
               <tr key={h.id}>
                 <td>{fmtDMY(h.fecha)}</td>
                 <td>{h.anio}-{String(h.mes).padStart(2, '0')} · Q{h.quincena}</td>
@@ -168,6 +172,7 @@ function PagosHistorialPanel({ idEmpleado }: { idEmpleado: number }) {
           )}
         </table>
       </div>
+      {pag.mostrar && <Pagination {...pag.props} />}
     </Card>
   )
 }
@@ -502,9 +507,7 @@ export function JornadaNocturnaPanel({ canWrite }: { canWrite: boolean }) {
 
       <Modal open={modal} title="Registrar nuevo corte de jornada nocturna" onClose={() => setModal(false)}
         footer={<><Button variant="secondary" onClick={() => setModal(false)}>Cancelar</Button><Button onClick={save} disabled={saving}>{saving ? 'Guardando…' : 'Registrar'}</Button></>}>
-        <div className="callout" style={{ marginBottom: '1rem' }}>
-          Úsalo solo el día que la ley mueva la jornada nocturna — no para corregir un corte existente.
-        </div>
+        <InfoTip>Úsalo solo el día que la ley mueva la jornada nocturna — no para corregir un corte existente.</InfoTip>
         <div className="grid grid--form">
           <Input label="Hora de inicio nocturno" type="time" required value={form.hora_inicio_nocturno} onChange={e => setForm(s => ({ ...s, hora_inicio_nocturno: e.target.value }))} />
           <Input label="Vigente desde" type="date" required value={form.vigente_desde} onChange={e => setForm(s => ({ ...s, vigente_desde: e.target.value }))} />
@@ -909,6 +912,7 @@ export function TurnosTab({ canWrite, empleados, plantas, onVerPerfil }: {
     catch (e) { toast.error(apiError(e).message); setDelTurno(null) } finally { setDeleting(false) }
   }
 
+  const pagTurnos = usePaginado(data)
   return (
     <>
       <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: '1rem' }}>
@@ -940,7 +944,7 @@ export function TurnosTab({ canWrite, empleados, plantas, onVerPerfil }: {
             <thead><tr><th>Fecha</th><th>Empleado</th><th>Planta</th><th>Tipo</th><th style={{ textAlign: 'right' }}>Horas</th><th style={{ textAlign: 'right' }}>Costo</th><th>Presente</th>{canWrite && <th></th>}</tr></thead>
             <tbody>
               <TableState loading={loading} error={error} empty={data.length === 0} cols={canWrite ? 8 : 7} onRetry={load} />
-              {!loading && !error && data.map(t => (
+              {!loading && !error && pagTurnos.filas.map(t => (
                 <tr key={t.id}>
                   <td>
                     {fmtDMY(t.fecha)}
@@ -971,6 +975,7 @@ export function TurnosTab({ canWrite, empleados, plantas, onVerPerfil }: {
             </tbody>
           </table>
         </div>
+          {pagTurnos.mostrar && <Pagination {...pagTurnos.props} />}
       </Card>
 
       <Modal open={modal !== null} title={modal === 'nuevo' ? 'Registrar turno' : 'Editar turno'} onClose={() => setModal(null)}
@@ -1078,6 +1083,7 @@ export function QuincenasTab({ canWrite, empleados, onVerPerfil }: {
     nominaApi.getLiquidaciones({ anio: Number(anio), mes: Number(mes) }).then(r => setHist(Array.isArray(r) ? r : [])).catch(() => setHist([]))
   }, [anio, mes])
   useEffect(() => { if (histOpen) loadHist() }, [histOpen, loadHist])
+  const pagHist = usePaginado(hist)
 
   const totalNeto = preview.reduce((s, p) => s + num(p.monto_neto), 0)
   const totalAportes = preview.reduce((s, p) => s + num(p.total_aportes_seguridad_social), 0)
@@ -1152,15 +1158,13 @@ export function QuincenasTab({ canWrite, empleados, onVerPerfil }: {
 
   return (
     <>
-      <div className="callout" style={{ marginBottom: '1rem' }}>
-        El <strong>devengado</strong> de cada turno por hora/día ya incluye el recargo propio del tipo de turno, el
+      <InfoTip>El <strong>devengado</strong> de cada turno por hora/día ya incluye el recargo propio del tipo de turno, el
         <strong> nocturno de ley (+35%)</strong> calculado por hora según el corte vigente, y el
         <strong> dominical/festivo (+75%)</strong> si cae domingo o se marcó "Es festivo" en Turnos. El
         <strong> neto</strong> es ese devengado + bonos − <strong>salud y pensión (8% de ley, 4%+4%)</strong> − cuota
         de préstamo activo − otros descuentos. <strong>Antes de confirmar una quincena real, asegúrate de que las
         migraciones de seguridad social y jornada nocturna ya se corrieron contra la base de datos</strong> — el
-        preview ya calcula bien, pero confirmar puede fallar hasta que se apliquen.
-      </div>
+        preview ya calcula bien, pero confirmar puede fallar hasta que se apliquen.</InfoTip>
 
       <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: '1rem' }}>
         <div>
@@ -1286,7 +1290,7 @@ export function QuincenasTab({ canWrite, empleados, onVerPerfil }: {
                     <thead><tr><th>Empleado</th><th>Quincena</th><th style={{ textAlign: 'right' }}>Neto</th><th>Fecha</th></tr></thead>
                     <tbody>
                       <TableState loading={false} error={null} empty={hist.length === 0} cols={4} />
-                      {hist.map(h => (
+                      {pagHist.filas.map(h => (
                         <tr key={h.id}>
                           <td>{h.empleado ?? nombreEmpleado(h.id_empleado)}</td>
                           <td>Q{h.quincena}</td>
@@ -1296,6 +1300,7 @@ export function QuincenasTab({ canWrite, empleados, onVerPerfil }: {
                       ))}
                     </tbody>
                   </table>
+                  {pagHist.mostrar && <Pagination {...pagHist.props} />}
                 </div>
               )}
             </Card>
@@ -1408,11 +1413,9 @@ export function QuincenasTab({ canWrite, empleados, onVerPerfil }: {
                 </div>
               </div>
             )}
-            <div className="callout">
-              Genera la CxP de nómina, descuenta la cuota de préstamo activo del empleado (si tiene uno) y el 8% de
+            <InfoTip>Genera la CxP de nómina, descuenta la cuota de préstamo activo del empleado (si tiene uno) y el 8% de
               salud + pensión. El neto previsto arriba no incluye las bonificaciones/descuentos que agregues en este
-              formulario — el backend los recalcula al confirmar.
-            </div>
+              formulario — el backend los recalcula al confirmar.</InfoTip>
           </div>
         )}
       </Modal>
@@ -1471,6 +1474,7 @@ export function BonosTab({ canWrite, empleados, idEmpleadoInicial, fixed, onVerP
     } finally { setDeleting(false) }
   }
 
+  const pagBonos = usePaginado(data)
   return (
     <>
       <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: '1rem' }}>
@@ -1493,7 +1497,7 @@ export function BonosTab({ canWrite, empleados, idEmpleadoInicial, fixed, onVerP
             <thead><tr><th>Fecha</th>{!fixed && <th>Empleado</th>}<th>Concepto</th><th style={{ textAlign: 'right' }}>Valor</th>{canWrite && <th></th>}</tr></thead>
             <tbody>
               <TableState loading={loading} error={error} empty={data.length === 0} cols={canWrite ? 5 : 4} onRetry={load} />
-              {!loading && !error && data.map(b => (
+              {!loading && !error && pagBonos.filas.map(b => (
                 <tr key={b.id}>
                   <td>{fmtDMY(b.fecha)}</td>
                   {!fixed && (
@@ -1516,6 +1520,7 @@ export function BonosTab({ canWrite, empleados, idEmpleadoInicial, fixed, onVerP
             )}
           </table>
         </div>
+          {pagBonos.mostrar && <Pagination {...pagBonos.props} />}
       </Card>
 
       <Modal open={modal} title="Nuevo bono" onClose={() => setModal(false)}
@@ -1573,7 +1578,6 @@ export function EmpleadosNominaApiPage() {
         <KpiTile label="Empleados"       value={empleados.data.length} icon={<Users2 size={16} />}   accent="green"   />
         <KpiTile label="Plantas / sedes" value={plantas.data.length}   icon={<Building2 size={16} />} accent="emerald" />
         <KpiTile label="Saldo préstamos" value={cop(saldoTotal)}       icon={<Landmark size={16} />}  accent="rose"    />
-        <KpiTile label="Módulo"          value="Nómina API"            icon={<UserCog size={16} />}   accent="brown"   />
       </div>
 
       <div className="segment" role="tablist" style={{ marginBottom: 18, flexWrap: 'wrap' }}>

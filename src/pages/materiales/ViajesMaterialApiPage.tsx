@@ -1,10 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, FlaskConical, Lock, Pencil, Plus, RefreshCw, RotateCcw, Send, Trash2, Truck } from 'lucide-react'
-import { Button, Card, Input, KpiTile, Modal, useToast } from '@/components/ui'
+import { useTabParam } from '@/hooks/useTabParam'
+import { useSoloUna } from '@/hooks/useSoloUna'
+import React, { useCallback, useEffect, useState } from 'react'
+import { ChevronDown, ChevronRight, FileText, FlaskConical, Lock, Pencil, Plus, RefreshCw, RotateCcw, Send, Trash2, Truck } from 'lucide-react'
+import { Button, Card, Input, KpiTile, Modal, Pagination, useToast, useConfirm } from '@/components/ui'
+import { usePaginaServidor, useRetardo } from '@/hooks/usePaginaServidor'
+import { RowMenu } from '@/components/ui/RowMenu'
+import { ViajeReporteDrawer } from './ViajeReporteDrawer'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { useCanWrite } from '@/hooks/usePermissions'
 import { apiError } from '@/api/client'
-import { formatCOP, todayISO } from '@/utils/format'
+import { formatCOP, todayISO, fmtDMYcorto as fmtDMY } from '@/utils/format'
 import {
   materialApi, num,
   type ViajeMaterial, type ViajeMaterialLinea, type ViajeMaterialResumen, type InvConcentradoRow,
@@ -16,11 +21,6 @@ const cop = formatCOP
 const thisMonth = new Date().toISOString().slice(0, 7)
 
 // Fecha corta dd/mm/aa para las tablas.
-function fmtDMY(iso: string | null | undefined) {
-  if (!iso) return '—'
-  const [y, m, d] = iso.slice(0, 10).split('-')
-  return `${d}/${m}/${y.slice(2)}`
-}
 
 // Estado del viaje (mock): etiqueta + clase de badge.
 const ESTADO_VIAJE: Record<ViajeEstado, { label: string; badge: string }> = {
@@ -137,14 +137,13 @@ interface SelLinea {
 
 export function ViajesMaterialApiPage() {
   const canWrite = useCanWrite('materiales')
+  const [reporteDe, setReporteDe] = useState<ViajeMaterial | null>(null)
   const toast = useToast()
 
-  const [viajes, setViajes] = useState<ViajeMaterial[]>([])
   const [resumen, setResumen] = useState<ViajeMaterialResumen | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [viajesMes, setViajesMes] = useState(0)
 
-  const [pageTab, setPageTab] = useState<PageTab>('viajes')
+  const [pageTab, setPageTab] = useTabParam<PageTab>(['viajes', 'trazabilidad'])
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
 
   // Filtros
@@ -202,17 +201,23 @@ export function ViajesMaterialApiPage() {
     }
   }
 
-  const load = useCallback(() => {
-    setLoading(true); setError(null)
-    Promise.all([
-      materialApi.getViajesMaterial({ limit: 1000 }),
-      materialApi.getViajesMaterialResumen(),
-    ])
-      .then(([vs, r]) => { setViajes(vs); setResumen(r) })
-      .catch(e => setError(apiError(e).message))
-      .finally(() => setLoading(false))
+  // Lista paginada en el servidor (20 por página); los filtros de texto esperan 300 ms.
+  const dNumViaje = useRetardo(fNumViaje), dLote = useRetardo(fLote)
+  const filtros = { desde: fFechaDesde || undefined, hasta: fFechaHasta || undefined, numero_viaje: dNumViaje, codigo_lote: dLote }
+  const lista = usePaginaServidor<ViajeMaterial>(p => materialApi.getViajesMaterialPagina({ ...filtros, ...p }), filtros)
+  const viajes = lista.filas
+  const viajesFiltrados = viajes
+  const loading = lista.cargando
+  const error = lista.error
+  const totalViajes = lista.meta?.total ?? 0
+
+  // KPIs globales: no dependen de la página ni de los filtros.
+  const cargarResumen = useCallback(() => {
+    materialApi.getViajesMaterialResumen().then(setResumen).catch(() => {})
+    materialApi.getViajesMaterialResumen({ desde: `${thisMonth}-01` }).then(r => setViajesMes(r.total_viajes)).catch(() => {})
   }, [])
-  useEffect(() => { load() }, [load])
+  useEffect(() => { cargarResumen() }, [cargarResumen])
+  const load = useCallback(() => { lista.recargar(); cargarResumen() }, [lista.recargar, cargarResumen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Carga la meta (estado/pago/análisis) de los viajes que aún no la tienen.
   useEffect(() => {
@@ -233,25 +238,12 @@ export function ViajesMaterialApiPage() {
     setExpanded(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
 
   // ── KPIs (del resumen del backend, con fallback a lo cargado) ──
-  const estesMes = viajes.filter(v => (v.fecha ?? '').startsWith(thisMonth)).length
+  const estesMes = viajesMes
   const totalTon = resumen ? num(resumen.toneladas_humedo) : viajes.reduce((s, v) => s + num(v.total_concentrado_humedo), 0)
   const totalMaquila = resumen ? num(resumen.maquila_total) : viajes.reduce((s, v) => s + num(v.maquila_total), 0)
   const totalMaterial = resumen ? num(resumen.valor_material_total) : viajes.reduce((s, v) => s + num(v.valor_material_total), 0)
   const auPromedio = resumen ? num(resumen.au_promedio_viaje) : 0
   const agPromedio = resumen ? num(resumen.ag_promedio_viaje) : 0
-
-  // ── Filtro cliente (idéntico a la versión local) ──
-  const viajesFiltrados = useMemo(() => viajes.filter(v => {
-    if (fNumViaje && !(v.numero_viaje ?? '').toUpperCase().includes(fNumViaje.toUpperCase())) return false
-    const fecha = (v.fecha ?? '').slice(0, 10)
-    if (fFechaDesde && fecha < fFechaDesde) return false
-    if (fFechaHasta && fecha > fFechaHasta) return false
-    if (fLote) {
-      const q = fLote.toUpperCase()
-      if (!v.lineas.some(l => (l.codigo_lote ?? '').toUpperCase().includes(q) || (l.concepto ?? '').toUpperCase().includes(q))) return false
-    }
-    return true
-  }), [viajes, fNumViaje, fFechaDesde, fFechaHasta, fLote])
 
   // ── Wizard ──
   const abrirWizard = () => {
@@ -297,13 +289,15 @@ export function ViajesMaterialApiPage() {
   }
 
   // ── Agregar / quitar líneas (inline en la fila expandida) ──
-  const quitarLinea = async (v: ViajeMaterial, l: ViajeMaterialLinea) => {
-    if (!confirm(`¿Quitar el lote ${l.codigo_lote ?? ''} del viaje ${v.numero_viaje}? Se devuelve el concentrado al lote.`)) return
+  const confirmar = useConfirm()
+  const soloUna = useSoloUna()
+  const quitarLinea = soloUna(async (v: ViajeMaterial, l: ViajeMaterialLinea) => {
+    if (!(await confirmar(`¿Quitar el lote ${l.codigo_lote ?? ''} del viaje ${v.numero_viaje}? Se devuelve el concentrado al lote.`))) return
     try {
       await materialApi.deleteViajeLinea(v.id, l.id)
       toast.success('Lote quitado del viaje'); load()
     } catch (e) { toast.error(apiError(e).message) }
-  }
+  })
   const abrirAgregarInline = (v: ViajeMaterial) => { setAddingId(v.id); setAddSel([]); loadLotesDisp() }
   const cancelarAgregarInline = () => { setAddingId(null); setAddSel([]) }
   useEffect(() => {
@@ -410,7 +404,7 @@ export function ViajesMaterialApiPage() {
 
   function TrazabilidadTab() {
     return (
-      <Card title={`Resumen de trazabilidad (${viajesFiltrados.length} / ${viajes.length})`}>
+      <Card title={`Resumen de trazabilidad (${totalViajes})`}>
         <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
           <input className="field__input" placeholder="N.° viaje…"
             value={fNumViaje} onChange={e => setFNumViaje(e.target.value)} style={{ maxWidth: '10rem' }} />
@@ -441,7 +435,7 @@ export function ViajesMaterialApiPage() {
                 <tr><td colSpan={NUM_COLS_TRAZA} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Cargando…</td></tr>
               ) : viajesFiltrados.length === 0 ? (
                 <tr><td colSpan={NUM_COLS_TRAZA} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
-                  {viajes.length === 0 ? 'No hay viajes registrados.' : 'No hay viajes que coincidan con los filtros.'}
+                  {!(fNumViaje || fFechaDesde || fFechaHasta || fLote) ? 'No hay viajes registrados.' : 'No hay viajes que coincidan con los filtros.'}
                 </td></tr>
               ) : viajesFiltrados.map(v => {
                 const isOpen = trazaExp.has(v.id)
@@ -562,6 +556,7 @@ export function ViajesMaterialApiPage() {
             </tbody>
           </table>
         </div>
+        {lista.mostrar && <Pagination {...lista.props} />}
       </Card>
     )
   }
@@ -572,6 +567,7 @@ export function ViajesMaterialApiPage() {
       <PageHeader title="Viajes material" subtitle="Registro de despachos de concentrado a compradores."
         actions={<Button variant="secondary" size="sm" icon={<RefreshCw size={14} />} onClick={load}>Refrescar</Button>} />
       {!canWrite && <ReadOnlyBanner />}
+      <ViajeReporteDrawer viaje={reporteDe} onClose={() => setReporteDe(null)} />
 
       <div className="grid grid--kpi" style={{ marginBottom: '1.25rem' }}>
         <KpiTile label="Viajes este mes"      value={estesMes}                    accent="green"   />
@@ -587,7 +583,7 @@ export function ViajesMaterialApiPage() {
           className={`segment__btn ${pageTab === 'viajes' ? 'segment__btn--active' : ''}`}
           onClick={() => setPageTab('viajes')}>
           <Truck size={14} style={{ verticalAlign: 'middle', marginRight: '0.375rem' }} />
-          Viajes ({viajes.length})
+          Viajes ({resumen?.total_viajes ?? totalViajes})
         </button>
         <button role="tab" aria-selected={pageTab === 'trazabilidad'}
           className={`segment__btn ${pageTab === 'trazabilidad' ? 'segment__btn--active' : ''}`}
@@ -601,7 +597,7 @@ export function ViajesMaterialApiPage() {
           {error} · <button onClick={load} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button>
         </p></Card>
       ) : pageTab === 'trazabilidad' ? <TrazabilidadTab /> : (
-        <Card title={`Viajes de concentrado (${viajesFiltrados.length} / ${viajes.length})`}
+        <Card title={`Viajes de concentrado (${totalViajes})`}
           actions={canWrite && (
             <Button size="sm" icon={<Plus size={15}/>} onClick={abrirWizard}>Nuevo viaje</Button>
           )}>
@@ -614,27 +610,24 @@ export function ViajesMaterialApiPage() {
               value={fLote} onChange={e => setFLote(e.target.value)} style={{ maxWidth: '13rem' }} />
           </div>
 
-          <div className="table-wrap table-wrap--fit">
-            <table className="data-table data-table--fit">
+          <div className="table-wrap">
+            <table className="data-table">
               <thead>
                 <tr>
                   <th style={{ width: '1.5rem' }}></th>
                   <th>N.° viaje</th><th>Fechas</th><th>Estado</th>
                   <th style={{ textAlign: 'right' }}>T. Húm.</th>
-                  <th style={{ textAlign: 'right' }}>Material</th>
-                  <th style={{ textAlign: 'right' }}>Maquila</th>
                   <th style={{ textAlign: 'right' }}>Total viaje</th>
                   <th style={{ textAlign: 'right' }}>Au (g)</th>
-                  <th style={{ textAlign: 'right' }}>Ag (g)</th>
                   <th>Lotes</th>
-                  {canWrite && <th></th>}
+                  <th><span className="sr-only">Acciones</span></th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={canWrite ? 12 : 11} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Cargando…</td></tr>
+                  <tr><td colSpan={9} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Cargando…</td></tr>
                 ) : viajesFiltrados.length === 0 ? (
-                  <tr><td colSpan={canWrite ? 12 : 11} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Sin registros</td></tr>
+                  <tr><td colSpan={9} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Sin registros</td></tr>
                 ) : viajesFiltrados.map(v => {
                   const isExp = expanded.has(v.id)
                   const totHum = num(v.total_concentrado_humedo)
@@ -658,39 +651,32 @@ export function ViajesMaterialApiPage() {
                         </td>
                         <td><span className={`badge ${ESTADO_VIAJE[meta.estado].badge}`}>{ESTADO_VIAJE[meta.estado].label}</span></td>
                         <td style={{ textAlign: 'right', fontWeight: 700 }} className="mono">{totHum.toFixed(2)} t</td>
-                        <td style={{ textAlign: 'right' }} className="mono">{material > 0 ? cop(material) : '—'}</td>
-                        <td style={{ textAlign: 'right', color: 'var(--green-700)' }} className="mono">{maquila > 0 ? cop(maquila) : '—'}</td>
                         <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--emerald-700)' }} className="mono">{totalViaje > 0 ? cop(totalViaje) : '—'}</td>
                         <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--amber-700)' }} className="mono">{au > 0 ? au.toFixed(1) : '—'}</td>
-                        <td style={{ textAlign: 'right', color: 'var(--text-muted)' }} className="mono">{ag > 0 ? ag.toFixed(0) : '—'}</td>
                         <td>
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                             {v.lineas.map(l => <span key={l.id} className="badge badge--neutral" style={{ fontSize: '0.6rem' }}>{l.codigo_lote}</span>)}
                           </div>
                         </td>
-                        {canWrite && (
-                          <td onClick={e => e.stopPropagation()}>
-                            <div className="row" style={{ gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                              <Button variant="secondary" size="sm" icon={<Pencil size={13}/>} title="Editar cabecera" onClick={() => abrirEditarHdr(v)} />
-                              {meta.estado === 'abierto' && (
-                                <Button variant="secondary" size="sm" icon={<Lock size={13}/>} title="Cerrar viaje" onClick={() => cambiarEstado(v, 'cerrado')} />
-                              )}
-                              {meta.estado === 'cerrado' && <>
-                                <Button variant="secondary" size="sm" icon={<RotateCcw size={13}/>} title="Reabrir viaje" onClick={() => cambiarEstado(v, 'abierto')} />
-                                <Button size="sm" icon={<Send size={13}/>} title="Marcar como enviado" onClick={() => cambiarEstado(v, 'enviado')} />
-                              </>}
-                              {meta.estado === 'enviado' && (
-                                <Button variant="secondary" size="sm" icon={<RotateCcw size={13}/>} title="Revertir envío" onClick={() => cambiarEstado(v, 'cerrado')} />
-                              )}
-                              <Button variant="ghost" size="sm" icon={<Trash2 size={13}/>} title={editable ? 'Eliminar viaje' : 'Solo se puede eliminar un viaje abierto'} disabled={!editable} onClick={() => setDelViaje(v)} />
-                            </div>
-                          </td>
-                        )}
+                        <td onClick={e => e.stopPropagation()}>
+                          <div className="row" style={{ gap: 6, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                            <Button variant="secondary" size="sm" icon={<FileText size={13}/>} onClick={() => setReporteDe(v)}>Ver reporte</Button>
+                            {canWrite && meta.estado === 'abierto' && <Button size="sm" icon={<Lock size={13}/>} onClick={() => cambiarEstado(v, 'cerrado')}>Cerrar</Button>}
+                            {canWrite && meta.estado === 'cerrado' && <Button size="sm" icon={<Send size={13}/>} onClick={() => cambiarEstado(v, 'enviado')}>Marcar enviado</Button>}
+                            {canWrite && <RowMenu items={[
+                              ...(editable ? [{ label: 'Agregar lotes', icon: <Plus size={14}/>, onClick: () => { setExpanded(prev => new Set(prev).add(v.id)); abrirAgregarInline(v) } }] : []),
+                              { label: 'Editar cabecera', icon: <Pencil size={14}/>, onClick: () => abrirEditarHdr(v) },
+                              ...(meta.estado === 'cerrado' ? [{ label: 'Reabrir viaje', icon: <RotateCcw size={14}/>, onClick: () => cambiarEstado(v, 'abierto') }] : []),
+                              ...(meta.estado === 'enviado' ? [{ label: 'Revertir envío', icon: <RotateCcw size={14}/>, onClick: () => cambiarEstado(v, 'cerrado') }] : []),
+                              { label: editable ? 'Eliminar viaje' : 'Solo se elimina un viaje abierto', icon: <Trash2 size={14}/>, danger: true, disabled: !editable, onClick: () => setDelViaje(v) },
+                            ]} />}
+                          </div>
+                        </td>
                       </tr>
 
                       {isExp && (
                         <tr style={{ background: 'var(--slate-50)' }}>
-                          <td colSpan={canWrite ? 12 : 11} style={{ padding: '0.75rem 1rem 1rem 2rem' }}>
+                          <td colSpan={9} style={{ padding: '0.75rem 1rem 1rem 2rem' }}>
                             <p style={{ fontWeight: 600, fontSize: 'var(--fs-sm)', marginBottom: '0.5rem' }}>
                               Líneas del viaje ({v.lineas.length}):
                             </p>
@@ -752,42 +738,33 @@ export function ViajesMaterialApiPage() {
                             {canWrite && editable && (
                               <div style={{ marginTop: '0.85rem' }}>
                                 {addingId !== v.id ? (
-                                  <Button size="sm" variant="secondary" icon={<Plus size={14}/>} onClick={() => abrirAgregarInline(v)}>Agregar lotes</Button>
+                                  <Button size="sm" icon={<Plus size={14}/>} onClick={() => abrirAgregarInline(v)}>Agregar lotes</Button>
                                 ) : (
                                   <div className="callout" style={{ background: '#fff' }}>
-                                    <p style={{ fontWeight: 600, fontSize: 'var(--fs-sm)', marginBottom: '0.5rem' }}>Concentrado disponible en canoa</p>
+                                    <p style={{ fontWeight: 600, fontSize: 'var(--fs-sm)', marginBottom: '0.5rem' }}>Toca los lotes que quieres agregar</p>
                                     {addSel.length === 0 ? (
                                       <p style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-sm)', padding: '0.5rem 0' }}>No hay lotes con concentrado disponible.</p>
                                     ) : (
-                                      <div className="table-wrap table-wrap--fit" style={{ maxHeight: '18rem', overflowY: 'auto' }}>
-                                        <table className="data-table data-table--fit" style={{ fontSize: 'var(--fs-sm)' }}>
-                                          <thead>
-                                            <tr>
-                                              <th style={{ width: '2rem' }}></th>
-                                              <th>Lote</th>
-                                              <th style={{ textAlign: 'right' }}>Seco disp. (t)</th>
-                                              <th style={{ textAlign: 'right' }}>Au (g/t)</th>
-                                              <th style={{ textAlign: 'right' }}>Seco a despachar (t)</th>
-                                            </tr>
-                                          </thead>
-                                          <tbody>
-                                            {addSel.map((s, i) => (
-                                              <tr key={s.loteId} style={{ background: s.checked ? 'var(--green-50)' : undefined, cursor: 'pointer' }}
-                                                onClick={() => updAddSel(i, { checked: !s.checked })}>
-                                                <td><input type="checkbox" checked={s.checked} onChange={e => updAddSel(i, { checked: e.target.checked })} onClick={e => e.stopPropagation()} /></td>
-                                                <td style={{ fontWeight: 700 }} className="mono">{s.codigo}</td>
-                                                <td style={{ textAlign: 'right' }} className="mono">{s.secoDisp.toFixed(4)}</td>
-                                                <td style={{ textAlign: 'right' }} className="mono">{s.auT > 0 ? s.auT.toFixed(1) : '—'}</td>
-                                                <td style={{ textAlign: 'right' }} onClick={e => e.stopPropagation()}>
-                                                  <input type="number" step="0.0001" max={s.secoDisp || undefined} disabled={!s.checked} placeholder="todo"
-                                                    style={{ fontSize: 'var(--fs-sm)', padding: '0.2rem 0.4rem', border: '1px solid var(--border)', borderRadius: 4, textAlign: 'right', width: '6.5rem', background: s.checked ? undefined : 'var(--slate-50)' }}
-                                                    value={s.concentrado_seco} onChange={e => updAddSel(i, { concentrado_seco: e.target.value })} />
-                                                </td>
-                                              </tr>
-                                            ))}
-                                          </tbody>
-                                        </table>
-                                      </div>
+                                      <>
+                                        <div className="rv-chips" role="group" aria-label="Lotes disponibles">
+                                          {addSel.map((s, i) => (
+                                            <button key={s.loteId} type="button" className="rv-chip" aria-pressed={s.checked} onClick={() => updAddSel(i, { checked: !s.checked })}>
+                                              <span>{s.codigo}</span><small>{s.secoDisp.toFixed(3)} t{s.auT > 0 ? ` · ${s.auT.toFixed(1)} g/t` : ''}</small>
+                                            </button>
+                                          ))}
+                                        </div>
+                                        {addSel.filter(s => s.checked).map(s => {
+                                          const i = addSel.indexOf(s)
+                                          return (
+                                            <label key={s.loteId} className="row" style={{ gap: 8, marginTop: '0.5rem', fontSize: 'var(--fs-sm)', alignItems: 'center' }}>
+                                              <strong className="mono" style={{ minWidth: '5rem' }}>{s.codigo}</strong>
+                                              <span style={{ color: 'var(--text-muted)' }}>despachar (t seco)</span>
+                                              <input type="number" step="0.0001" max={s.secoDisp || undefined} placeholder={`todo (${s.secoDisp.toFixed(3)})`} className="field__input" style={{ maxWidth: '9rem' }}
+                                                value={s.concentrado_seco} onChange={e => updAddSel(i, { concentrado_seco: e.target.value })} />
+                                            </label>
+                                          )
+                                        })}
+                                      </>
                                     )}
                                     <div className="row" style={{ gap: 8, marginTop: '0.75rem' }}>
                                       <Button size="sm" variant="secondary" onClick={cancelarAgregarInline}>Cancelar</Button>
@@ -855,6 +832,7 @@ export function ViajesMaterialApiPage() {
               </tbody>
             </table>
           </div>
+          {lista.mostrar && <Pagination {...lista.props} />}
         </Card>
       )}
 

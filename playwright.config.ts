@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test'
 
+// Lee .env (LOGIN_USER / LOGIN_PASS) para los tests; sin .env no pasa nada.
+try { process.loadEnvFile('.env') } catch { /* sin .env */ }
+
 export default defineConfig({
   testDir: './tests',
   fullyParallel: true,

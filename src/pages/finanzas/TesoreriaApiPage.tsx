@@ -3,7 +3,8 @@ import { ComprobanteInput } from '@/components/common/ComprobanteInput'
 import {
   ArrowDownCircle, ArrowUpCircle, CalendarRange, ChevronDown, ChevronUp, Landmark, Pencil, Plus, Scale, Trash2, Wallet,
 } from 'lucide-react'
-import { Badge, Button, Card, Input, KpiTile, Modal, Select, useToast } from '@/components/ui'
+import { Badge, Button, Card, Input, KpiTile, Modal, Pagination, Select, useToast } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
 import { BarChartCard } from '@/components/charts/Charts'
@@ -118,24 +119,34 @@ function FlujoCajaTab() {
 
   return (
     <>
-      <div className="grid grid--kpi" style={{ marginBottom: '0.75rem' }}>
-        <KpiTile label="Ingreso esperado" value={cop(ingresoEsperado)} icon={<ArrowDownCircle size={16} />} accent="green"   />
-        <KpiTile label="Ingreso real"     value={cop(ingresoReal)}     icon={<ArrowDownCircle size={16} />} accent="emerald" />
-        <KpiTile label="Egreso esperado"  value={cop(egresoEsperado)}  icon={<ArrowUpCircle size={16} />}   accent="amber"   />
-        <KpiTile label="Egreso real"      value={cop(egresoReal)}      icon={<ArrowUpCircle size={16} />}   accent="rose"    />
-        <KpiTile label="Balance esperado" value={cop(saldoEsperado)}   icon={<Scale size={16} />}           accent="brown"   />
-        <KpiTile label="Balance real"     value={cop(saldoReal)}       icon={<Wallet size={16} />}          accent={saldoReal >= 0 ? 'emerald' : 'rose'} />
+      <div style={{ marginBottom: '1rem' }}>
+        <Card title={`Este mes — ${nombreMes(mesActualISO())}`}>
+          <table className="data-table">
+            <thead><tr><th></th><th style={{ textAlign: 'right' }}>Esperado</th><th style={{ textAlign: 'right' }}>Real</th><th style={{ textAlign: 'right' }}>Diferencia</th></tr></thead>
+            <tbody>
+              {([
+                ['Ingresos', ingresoEsperado, ingresoReal, <ArrowDownCircle key="i" size={15} />, 'var(--emerald-700)'],
+                ['Egresos', egresoEsperado, egresoReal, <ArrowUpCircle key="e" size={15} />, 'var(--rose-600)'],
+                ['Balance', saldoEsperado, saldoReal, <Scale key="b" size={15} />, undefined],
+              ] as const).map(([label, esp, real, icon, color]) => (
+                <tr key={label} style={label === 'Balance' ? { fontWeight: 700 } : undefined}>
+                  <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color }}>{icon}{label}</span></td>
+                  <td className="mono" style={{ textAlign: 'right', color: 'var(--text-muted)' }}>{cop(esp)}</td>
+                  <td className="mono" style={{ textAlign: 'right', color: label === 'Balance' ? (real >= 0 ? 'var(--emerald-700)' : 'var(--rose-600)') : color }}>{cop(real)}</td>
+                  <td className="mono" style={{ textAlign: 'right', color: 'var(--text-muted)' }}>{cop(real - esp)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
       </div>
 
-      <div className="grid grid--kpi" style={{ marginBottom: '0.75rem' }}>
-        <KpiTile label="Balance del año" value={balance.anioData ? cop(num(balance.anioData.saldo_anio)) : '—'} icon={<Scale size={16} />} accent={(num(balance.anioData?.saldo_anio) ?? 0) >= 0 ? 'emerald' : 'rose'} />
+      <div className="grid grid--kpi" style={{ marginBottom: '1.25rem', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+        <KpiTile label="Balance del mes (sin préstamos)" value={cop(saldoRealSinPrestamos)} icon={<Wallet size={16} />} accent={saldoRealSinPrestamos >= 0 ? 'emerald' : 'rose'}
+          hint="Sin contar plata prestada." />
+        <KpiTile label="Balance del año (sin préstamos)" value={cop(saldoAnioSinPrestamos)} icon={<Scale size={16} />} accent={saldoAnioSinPrestamos >= 0 ? 'emerald' : 'rose'}
+          hint={balance.anioData ? `Con préstamos: ${cop(num(balance.anioData.saldo_anio))}` : undefined} />
         <KpiTile label="Balance histórico total" value={flujo ? cop(num(flujo.saldo_acumulado_historico)) : '—'} icon={<Landmark size={16} />} accent="brown" />
-      </div>
-
-      <div className="grid grid--kpi" style={{ marginBottom: '1.25rem' }}>
-        <KpiTile label="Balance real (sin préstamos)" value={cop(saldoRealSinPrestamos)} icon={<Wallet size={16} />} accent={saldoRealSinPrestamos >= 0 ? 'emerald' : 'rose'}
-          hint="Balance real del mes, sin contar plata prestada." />
-        <KpiTile label="Balance del año (sin préstamos)" value={cop(saldoAnioSinPrestamos)} icon={<Scale size={16} />} accent={saldoAnioSinPrestamos >= 0 ? 'emerald' : 'rose'} />
         <KpiTile label="Deuda (préstamos activos)" value={deuda.total == null ? '—' : cop(deuda.total)} icon={<Landmark size={16} />} accent="amber" />
       </div>
 
@@ -215,6 +226,7 @@ function FlujoCajaTab() {
 // /flujo-caja/anual que ya cargó el hook; el detalle (ingresos individuales +
 // egresos por categoría) se pide solo al expandir ese mes.
 // ════════════════════════════════════════════════════════════════════════════
+const FILA_MES = 'minmax(8rem, 1fr) repeat(3, minmax(7.5rem, 10rem)) 1.5rem'
 const emptyForm = () => ({ id_categoria: '' as number | '', concepto: '', valor: '', fecha: todayISO(), comprobante: null as File | null })
 
 function DetalleMensualTab({ canWrite, categorias }: { canWrite: boolean; categorias: CategoriaIngreso[] }) {
@@ -299,7 +311,11 @@ function DetalleMensualTab({ canWrite, categorias }: { canWrite: boolean; catego
         <Card><p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem 0' }}>Cargando…</p></Card>
       ) : balance.error ? (
         <Card><p style={{ textAlign: 'center', color: 'var(--rose-600)', padding: '2rem 0' }}>{balance.error}</p></Card>
-      ) : mesesVisibles.map(m => {
+      ) : <>
+        <div style={{ display: 'grid', gridTemplateColumns: FILA_MES, columnGap: '1rem', padding: '0 1rem 0.4rem', fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+          <span>Mes</span><span style={{ textAlign: 'right' }}>Ingreso</span><span style={{ textAlign: 'right' }}>Egreso</span><span style={{ textAlign: 'right' }}>Saldo</span><span />
+        </div>
+        {mesesVisibles.map(m => {
         const anioActual = new Date(todayISO()).getFullYear()
         const key = `${anioActual}-${String(m.mes).padStart(2, '0')}`
         const expanded = expandido === key
@@ -312,21 +328,12 @@ function DetalleMensualTab({ canWrite, categorias }: { canWrite: boolean; catego
           <Card flush>
             <div
               onClick={() => toggleMes(key, m.mes, anioActual)}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', padding: '0.85rem 1rem', cursor: 'pointer' }}
+              style={{ display: 'grid', gridTemplateColumns: FILA_MES, alignItems: 'center', columnGap: '1rem', padding: '0.85rem 1rem', cursor: 'pointer' }}
             >
-              <span style={{ fontWeight: 700, flex: 1, minWidth: '9rem' }}>{nombreMes(key)}</span>
-              <div style={{ textAlign: 'right', minWidth: '7rem' }}>
-                <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', margin: 0 }}>Ingreso</p>
-                <p style={{ fontWeight: 700, color: 'var(--emerald-700)', margin: 0 }} className="mono">{cop(num(m.ingresos))}</p>
-              </div>
-              <div style={{ textAlign: 'right', minWidth: '7rem' }}>
-                <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', margin: 0 }}>Egreso</p>
-                <p style={{ fontWeight: 700, color: 'var(--rose-600)', margin: 0 }} className="mono">{cop(num(m.gastos))}</p>
-              </div>
-              <div style={{ textAlign: 'right', minWidth: '7rem' }}>
-                <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', margin: 0 }}>Saldo</p>
-                <Badge tone={saldo >= 0 ? 'success' : 'danger'}>{cop(saldo)}</Badge>
-              </div>
+              <span style={{ fontWeight: 700 }}>{nombreMes(key)}</span>
+              <span className="mono" style={{ textAlign: 'right', fontWeight: 600, color: 'var(--emerald-700)' }}>{cop(num(m.ingresos))}</span>
+              <span className="mono" style={{ textAlign: 'right', fontWeight: 600, color: 'var(--rose-600)' }}>{cop(num(m.gastos))}</span>
+              <span style={{ textAlign: 'right' }}><Badge tone={saldo >= 0 ? 'success' : 'danger'}>{cop(saldo)}</Badge></span>
               {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
             </div>
 
@@ -390,6 +397,7 @@ function DetalleMensualTab({ canWrite, categorias }: { canWrite: boolean; catego
           </div>
         )
       })}
+      </>}
 
       {/* ── Modal: Nuevo / Editar ingreso ── */}
       <Modal open={modal !== null} title={modal === 'nuevo' ? 'Nuevo ingreso' : 'Editar ingreso'} onClose={() => setModal(null)}
@@ -436,6 +444,7 @@ function MesSeleccionadoTab({ canWrite, categorias }: { canWrite: boolean; categ
   }, [])
   useEffect(() => { loadIngresos() }, [loadIngresos])
   const ingresosDelMes = useMemo(() => ingresos.filter(i => i.fecha?.slice(0, 7) === mesSel), [ingresos, mesSel])
+  const pagIngresos = usePaginado(ingresosDelMes)
 
   const refrescar = () => { loadIngresos(); loadFlujo(); invalidateBalanceTesoreria() }
 
@@ -482,7 +491,7 @@ function MesSeleccionadoTab({ canWrite, categorias }: { canWrite: boolean; categ
     <>
       <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: '1.25rem' }}>
         <Input label="Mes" type="month" icon={<CalendarRange size={16} />} value={mesSel} max={mesActualISO()}
-          onChange={e => setMesSel(e.target.value)} style={{ maxWidth: '12rem' }} helper="Desde el mes actual hacia atrás — no futuro." />
+          onChange={e => setMesSel(e.target.value)} style={{ width: '15rem' }} />
         {canWrite && <Button icon={<Plus size={18} />} onClick={openNuevo} style={{ marginLeft: 'auto' }}>Nuevo ingreso</Button>}
       </div>
 
@@ -502,7 +511,7 @@ function MesSeleccionadoTab({ canWrite, categorias }: { canWrite: boolean; categ
             <table className="data-table">
               <thead><tr><th>Concepto</th><th>Categoría</th><th style={{ textAlign: 'right' }}>Valor</th><th>Fecha</th>{canWrite && <th></th>}</tr></thead>
               <tbody>
-                {ingresosDelMes.map(i => {
+                {pagIngresos.filas.map(i => {
                   const automatico = i.id_prestamo_fin != null
                   return (
                     <tr key={i.id}>
@@ -526,6 +535,7 @@ function MesSeleccionadoTab({ canWrite, categorias }: { canWrite: boolean; categ
               </tbody>
             </table>
           )}
+          {pagIngresos.mostrar && <Pagination {...pagIngresos.props} />}
         </Card>
       </div>
 

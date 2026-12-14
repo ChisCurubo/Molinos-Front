@@ -3,6 +3,7 @@
 // del flujo de caja; los números reales y el ajuste manual viven en la
 // página central /finanzas/impuestos-api (pestañas 4×1000 / ReteFuente / ReteIVA).
 import { Link } from 'react-router-dom'
+import { InfoTip } from '@/components/ui'
 import { ArrowRight } from 'lucide-react'
 import { Card } from '@/components/ui'
 
@@ -10,11 +11,9 @@ export function ImpuestosInfoTab({ modulo }: { modulo: 'gastos' | 'ingresos' }) 
   return (
     <>
       {modulo === 'ingresos' && (
-        <div className="callout" style={{ marginBottom: '1.25rem', fontSize: 'var(--fs-sm)' }}>
-          Ningún impuesto se cobra directamente sobre el dinero que <strong>entra</strong>. El 4×1000 solo lo cobra el banco
+        <InfoTip>Ningún impuesto se cobra directamente sobre el dinero que <strong>entra</strong>. El 4×1000 solo lo cobra el banco
           cuando el dinero <strong>sale</strong> de una cuenta (ver Gastos), y ReteFuente/ReteIVA son retenciones que se le
-          hacen a un tercero al pagarle — no aplican a lo que los clientes/deudores nos pagan a nosotros.
-        </div>
+          hacen a un tercero al pagarle — no aplican a lo que los clientes/deudores nos pagan a nosotros.</InfoTip>
       )}
 
       <Card title="4×1000 (GMF)">

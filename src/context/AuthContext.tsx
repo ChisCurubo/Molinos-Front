@@ -53,9 +53,11 @@ const ID_ROL_MAP: Record<number, Role> = {
   1: 'administrador',
   2: 'financiero',
   3: 'materiales',
-  4: 'materiales', // Valeria: escribe en /material
+  // 4 (antes Valeria) quedó sin acceso a nada: no se mapea, el login se rechaza.
   5: 'materiales', // Ginna: escribe en /material
   6: 'importaciones',
+  8: 'mafe',    // Mafe_pagos: mulas, proveedores y agua
+  9: 'valeria', // Valeria_volqueta2: volquetas, agua y zonas
 }
 // Un id_rol desconocido NO recibe permisos: devuelve null y el login se rechaza
 // (antes caía en 'administrador', dando el panel completo a roles no mapeados).

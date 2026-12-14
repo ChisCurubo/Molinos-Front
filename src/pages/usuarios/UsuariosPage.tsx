@@ -1,65 +1,92 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Pencil, Plus, ShieldCheck, Trash2, UserCog } from 'lucide-react'
 import {
-  Badge, Button, Card, Checkbox, InfoCallout, Input, Modal, Select, CardList, CardRow, KpiTile,
+  Badge, Button, Card, Checkbox, Input, Modal, Select, CardList, CardRow, KpiTile,
 } from '@/components/ui'
 import { PageHeader, ReadOnlyBanner, EmptyState } from '@/components/common/Page'
 import { useAuth } from '@/context/AuthContext'
 import { useCanWrite } from '@/hooks/usePermissions'
-import { ROLES } from '@/auth/permissions'
-import { formatDate } from '@/utils/format'
-import type { Role, User } from '@/types'
+import { authApi } from '@/api/auth'
+import { apiErrorMessage } from '@/api/client'
 
-const roleOptions = (Object.keys(ROLES) as Role[]).map((r) => ({ value: r, label: ROLES[r].label }))
-const roleTone: Record<Role, 'success' | 'info' | 'warning' | 'neutral'> = {
-  administrador: 'info',
-  materiales: 'success',
-  financiero: 'warning',
-  importaciones: 'neutral',
-}
+// id_rol del backend (tabla Roles). 4 quedó sin acceso y 7 (Cindy) no tiene rol en el front: no se ofrecen.
+const ROLES_API: { id: number; label: string }[] = [
+  { id: 1, label: 'Administrador (David)' },
+  { id: 2, label: 'Financiero (Juliana)' },
+  { id: 3, label: 'Materiales (Vicky)' },
+  { id: 5, label: 'Materiales (Ginna)' },
+  { id: 6, label: 'Importaciones (Ángela)' },
+  { id: 8, label: 'Mulas y agua (Mafe)' },
+  { id: 9, label: 'Agua y volquetas (Valeria)' },
+]
+const roleOptions = ROLES_API.map((r) => ({ value: String(r.id), label: r.label }))
+const roleLabel = (id: number) => ROLES_API.find((r) => r.id === id)?.label ?? `Rol ${id}`
+
+interface UsuarioApi { id: number; username: string; id_rol: number; activo: number | boolean }
+
+const EMPTY = { username: '', id_rol: '3', password: '', activo: true }
 
 export function UsuariosPage() {
   const canWrite = useCanWrite('usuarios')
-  const { users, user: current, addUser, updateUser, removeUser } = useAuth()
+  const { user: current } = useAuth()
+  const [users, setUsers] = useState<UsuarioApi[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
-  const [editing, setEditing] = useState<User | null>(null)
-  const [form, setForm] = useState({ nombre: '', email: '', role: 'materiales' as Role, password: '', activo: true })
+  const [editing, setEditing] = useState<UsuarioApi | null>(null)
+  const [form, setForm] = useState(EMPTY)
   const [err, setErr] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
 
-  const openCreate = () => {
-    setEditing(null)
-    setForm({ nombre: '', email: '', role: 'materiales', password: '', activo: true })
-    setErr({})
-    setOpen(true)
-  }
-  const openEdit = (u: User) => {
+  const load = useCallback(async () => {
+    try {
+      const data = await authApi.getUsuarios()
+      setUsers(Array.isArray(data) ? data : [])
+      setError('')
+    } catch (e) {
+      setError(apiErrorMessage(e))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+  useEffect(() => { void load() }, [load])
+
+  const openCreate = () => { setEditing(null); setForm(EMPTY); setErr({}); setOpen(true) }
+  const openEdit = (u: UsuarioApi) => {
     setEditing(u)
-    setForm({ nombre: u.nombre, email: u.email, role: u.role, password: '', activo: u.activo })
+    setForm({ username: u.username, id_rol: String(u.id_rol), password: '', activo: Boolean(u.activo) })
     setErr({})
     setOpen(true)
   }
 
-  const submit = () => {
+  const submit = async () => {
     const e: Record<string, string> = {}
-    if (!form.nombre) e.nombre = 'Ingrese el nombre.'
-    if (!form.email) e.email = 'Ingrese el correo.'
+    if (!form.username.trim()) e.username = 'Ingrese el usuario.'
     if (!editing && !form.password) e.password = 'Defina una contraseña inicial.'
+    if (form.password && !(form.password.length >= 8 && /[A-Za-z]/.test(form.password) && /\d/.test(form.password))) {
+      e.password = 'Mínimo 8 caracteres, con letra y número.'
+    }
     setErr(e)
     if (Object.keys(e).length) return
 
-    if (editing) {
-      const patch: Partial<User> & { password?: string } = {
-        nombre: form.nombre,
-        email: form.email,
-        role: form.role,
-        activo: form.activo,
-      }
-      if (form.password) patch.password = form.password
-      updateUser(editing.id, patch)
-    } else {
-      addUser({ nombre: form.nombre, email: form.email, role: form.role, activo: form.activo, password: form.password })
+    setSaving(true)
+    try {
+      const body: Record<string, unknown> = { username: form.username.trim(), id_rol: Number(form.id_rol), activo: form.activo }
+      if (form.password) body.password = form.password
+      if (editing) await authApi.updateUsuario(editing.id, body)
+      else await authApi.createUsuario({ username: form.username.trim(), password: form.password, id_rol: Number(form.id_rol), activo: form.activo })
+      setOpen(false)
+      await load()
+    } catch (ex) {
+      setErr({ form: apiErrorMessage(ex) })
+    } finally {
+      setSaving(false)
     }
-    setOpen(false)
+  }
+
+  const remove = async (u: UsuarioApi) => {
+    if (!confirm(`¿Eliminar a ${u.username}? Si tiene historial, mejor desactívelo.`)) return
+    try { await authApi.deleteUsuario(u.id); await load() } catch (ex) { setError(apiErrorMessage(ex)) }
   }
 
   return (
@@ -67,55 +94,39 @@ export function UsuariosPage() {
       <PageHeader
         title="Usuarios y accesos"
         subtitle="Administre las cuentas del sistema y sus roles."
-        actions={
-          canWrite && (
-            <Button icon={<Plus size={18} />} onClick={openCreate}>
-              Nuevo usuario
-            </Button>
-          )
-        }
+        actions={canWrite && <Button icon={<Plus size={18} />} onClick={openCreate}>Nuevo usuario</Button>}
       />
       {!canWrite && <ReadOnlyBanner />}
+      {error && <p role="alert" style={{ color: 'var(--rose-700)', fontWeight: 600, marginBottom: 12 }}>{error}</p>}
 
       <div className="grid grid--kpi" style={{ marginBottom: 20 }}>
         <KpiTile label="Usuarios totales" value={users.length} icon={<UserCog size={16} />} accent="green" />
         <KpiTile label="Activos" value={users.filter((u) => u.activo).length} icon={<ShieldCheck size={16} />} accent="emerald" />
-        <KpiTile label="Roles definidos" value={Object.keys(ROLES).length} accent="brown" />
       </div>
 
-      <InfoCallout accent>
-        Cada rol tiene permisos estrictos: <strong>Materiales</strong> gestiona el material, <strong>Financiero</strong>{' '}
-        gestiona pagos y nómina, y <strong>Administrador</strong> consulta todo el sistema.
-      </InfoCallout>
-
       <Card title="Cuentas del sistema">
-        {users.length === 0 ? (
+        {loading ? (
+          <p>Cargando…</p>
+        ) : users.length === 0 ? (
           <EmptyState title="Sin usuarios" />
         ) : (
           <CardList>
             {users.map((u) => (
               <CardRow
                 key={u.id}
-                title={`${u.nombre}${u.id === current?.id ? ' (usted)' : ''}`}
-                subtitle={`${u.email} · Último acceso ${formatDate(u.ultimoAcceso ?? '')}`}
+                title={`${u.username}${String(u.id) === current?.id ? ' (usted)' : ''}`}
                 status={
                   <>
-                    <Badge tone={roleTone[u.role]}>{ROLES[u.role].label}</Badge>
+                    <Badge tone="info">{roleLabel(u.id_rol)}</Badge>
                     <Badge tone={u.activo ? 'success' : 'neutral'}>{u.activo ? 'Activo' : 'Inactivo'}</Badge>
                   </>
                 }
                 extra={
                   canWrite && (
                     <div className="row" style={{ gap: 8 }}>
-                      <Button variant="secondary" size="sm" icon={<Pencil size={16} />} aria-label={`Editar ${u.nombre}`} onClick={() => openEdit(u)} />
-                      {u.id !== current?.id && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          icon={<Trash2 size={16} />}
-                          aria-label={`Eliminar ${u.nombre}`}
-                          onClick={() => confirm(`¿Eliminar a ${u.nombre}?`) && removeUser(u.id)}
-                        />
+                      <Button variant="secondary" size="sm" icon={<Pencil size={16} />} aria-label={`Editar ${u.username}`} onClick={() => openEdit(u)} />
+                      {String(u.id) !== current?.id && (
+                        <Button variant="ghost" size="sm" icon={<Trash2 size={16} />} aria-label={`Eliminar ${u.username}`} onClick={() => void remove(u)} />
                       )}
                     </div>
                   )
@@ -128,39 +139,30 @@ export function UsuariosPage() {
 
       <Modal
         open={open}
-        title={editing ? `Editar usuario — ${editing.nombre}` : 'Nuevo usuario'}
+        title={editing ? `Editar usuario — ${editing.username}` : 'Nuevo usuario'}
         onClose={() => setOpen(false)}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setOpen(false)}>
-              Cancelar
-            </Button>
-            <Button onClick={submit}>{editing ? 'Guardar cambios' : 'Crear usuario'}</Button>
+            <Button variant="secondary" onClick={() => setOpen(false)}>Cancelar</Button>
+            <Button onClick={() => void submit()} disabled={saving}>{editing ? 'Guardar cambios' : 'Crear usuario'}</Button>
           </>
         }
       >
         <div className="grid grid--form">
-          <Input label="Nombre" value={form.nombre} onChange={(e) => setForm((f) => ({ ...f, nombre: e.target.value }))} error={err.nombre} required />
-          <Input label="Correo electrónico" type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} error={err.email} required />
-          <Select
-            label="Rol"
-            options={roleOptions}
-            value={form.role}
-            onChange={(e) => setForm((f) => ({ ...f, role: e.target.value as Role }))}
-            helper={ROLES[form.role].descripcion}
-            required
-          />
+          <Input label="Usuario" value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))} error={err.username} required />
+          <Select label="Rol" options={roleOptions} value={form.id_rol} onChange={(e) => setForm((f) => ({ ...f, id_rol: e.target.value }))} required />
           <Input
             label={editing ? 'Nueva contraseña (opcional)' : 'Contraseña inicial'}
             type="password"
             value={form.password}
             onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
             error={err.password}
-            helper={editing ? 'Déjela vacía para no cambiarla.' : 'Mínimo 6 caracteres.'}
+            helper={editing ? 'Déjela vacía para no cambiarla.' : 'Mínimo 8 caracteres, con letra y número.'}
             required={!editing}
           />
         </div>
         <Checkbox label="Cuenta activa" checked={form.activo} onChange={(e) => setForm((f) => ({ ...f, activo: e.target.checked }))} />
+        {err.form && <p role="alert" style={{ color: 'var(--rose-700)', fontWeight: 600 }}>{err.form}</p>}
       </Modal>
     </div>
   )
