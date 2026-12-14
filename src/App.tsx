@@ -9,44 +9,46 @@ import { ProtectedRoute, AuthLoading } from '@/components/layout/ProtectedRoute'
 import { LoginPage } from '@/pages/auth/LoginPage'
 import { ForgotPasswordPage } from '@/pages/auth/ForgotPasswordPage'
 import { ResetPasswordPage } from '@/pages/auth/ResetPasswordPage'
-import { DashboardPage } from '@/pages/dashboard/DashboardPage'
-import { CatalogosApiPage } from '@/pages/materiales/CatalogosApiPage'
-import { VolquetasApiPage } from '@/pages/materiales/VolquetasApiPage'
-import { EntradasApiPage } from '@/pages/materiales/EntradasApiPage'
-import { AnalisisApiPage } from '@/pages/materiales/AnalisisApiPage'
-import { ViajesAguaApiPage } from '@/pages/materiales/ViajesAguaApiPage'
-import { ProcesamientoApiPage } from '@/pages/materiales/ProcesamientoApiPage'
-import { InventarioApiPage } from '@/pages/materiales/InventarioApiPage'
-import { InventarioProductosApiPage } from '@/pages/materiales/InventarioProductosApiPage'
-import { ViajesMaterialApiPage } from '@/pages/materiales/ViajesMaterialApiPage'
-import { PagoMaterialApiPage } from '@/pages/materiales/PagoMaterialApiPage'
-import { PagoMulasApiPage } from '@/pages/materiales/PagoMulasApiPage'
-import { PlantillasMaterialPage } from '@/pages/materiales/PlantillasMaterialPage'
-import { CxPApiPage } from '@/pages/finanzas/CxPApiPage'
-import { CxCApiPage } from '@/pages/finanzas/CxCApiPage'
-import { CombustibleApiPage } from '@/pages/finanzas/CombustibleApiPage'
-import { AnticiposApiPage } from '@/pages/finanzas/AnticiposApiPage'
-import { ProveedoresApiPage } from '@/pages/finanzas/ProveedoresApiPage'
-import { EmpleadosNominaApiPage } from '@/pages/finanzas/EmpleadosNominaApiPage'
-import { CalendarioTurnosApiPage } from '@/pages/finanzas/CalendarioTurnosApiPage'
-import { PrestamosFinancierosApiPage } from '@/pages/finanzas/PrestamosFinancierosApiPage'
-import { AlquileresApiPage } from '@/pages/finanzas/AlquileresApiPage'
-import { TesoreriaApiPage } from '@/pages/finanzas/TesoreriaApiPage'
-import { ImpuestosApiPage } from '@/pages/finanzas/ImpuestosApiPage'
-import {
-  ImportacionesPage, GastosPuertoPage, TransfiguraPage, AdelantosImportacionesPage, RegaliasPage,
-} from '@/pages/importaciones/ImportacionesWip'
-import { InversionPlantaPage } from '@/pages/importaciones/InversionPlantaPage'
-import { NominaPage } from '@/pages/nomina/NominaPage'
-import { CalendarioTurnosPage } from '@/pages/nomina/CalendarioTurnosPage'
-import { InformesNominaPage } from '@/pages/nomina/InformesNominaPage'
-import { CalendarioPlantaPage } from '@/pages/planta/CalendarioPlantaPage'
-import { UsuariosPage } from '@/pages/usuarios/UsuariosPage'
-import { InformesPage } from '@/pages/powerbi/InformesPage'
-import { GeneradorPowerBIPage } from '@/pages/powerbi/GeneradorPowerBIPage'
 import { NoAccessPage } from '@/pages/NoAccessPage'
-import { ToastProvider } from '@/components/ui'
-import type { ReactNode } from 'react'
+import { ConfirmProvider, ToastProvider } from '@/components/ui'
+import { lazy, type ReactNode } from 'react'
+
+// Cada pantalla se descarga solo cuando se visita (code splitting por ruta).
+const DashboardPage = lazy(() => import('@/pages/dashboard/DashboardPage').then(m => ({ default: m.DashboardPage })))
+const CatalogosApiPage = lazy(() => import('@/pages/materiales/CatalogosApiPage').then(m => ({ default: m.CatalogosApiPage })))
+const VolquetasApiPage = lazy(() => import('@/pages/materiales/VolquetasApiPage').then(m => ({ default: m.VolquetasApiPage })))
+const EntradasApiPage = lazy(() => import('@/pages/materiales/EntradasApiPage').then(m => ({ default: m.EntradasApiPage })))
+const AnalisisApiPage = lazy(() => import('@/pages/materiales/AnalisisApiPage').then(m => ({ default: m.AnalisisApiPage })))
+const ViajesAguaApiPage = lazy(() => import('@/pages/materiales/ViajesAguaApiPage').then(m => ({ default: m.ViajesAguaApiPage })))
+const ProcesamientoApiPage = lazy(() => import('@/pages/materiales/ProcesamientoApiPage').then(m => ({ default: m.ProcesamientoApiPage })))
+const InventarioApiPage = lazy(() => import('@/pages/materiales/InventarioApiPage').then(m => ({ default: m.InventarioApiPage })))
+const InventarioProductosApiPage = lazy(() => import('@/pages/materiales/InventarioProductosApiPage').then(m => ({ default: m.InventarioProductosApiPage })))
+const ViajesMaterialApiPage = lazy(() => import('@/pages/materiales/ViajesMaterialApiPage').then(m => ({ default: m.ViajesMaterialApiPage })))
+const PagoMaterialApiPage = lazy(() => import('@/pages/materiales/PagoMaterialApiPage').then(m => ({ default: m.PagoMaterialApiPage })))
+const PagoMulasApiPage = lazy(() => import('@/pages/materiales/PagoMulasApiPage').then(m => ({ default: m.PagoMulasApiPage })))
+const PlantillasMaterialPage = lazy(() => import('@/pages/materiales/PlantillasMaterialPage').then(m => ({ default: m.PlantillasMaterialPage })))
+const CxPApiPage = lazy(() => import('@/pages/finanzas/CxPApiPage').then(m => ({ default: m.CxPApiPage })))
+const CxCApiPage = lazy(() => import('@/pages/finanzas/CxCApiPage').then(m => ({ default: m.CxCApiPage })))
+const CombustibleApiPage = lazy(() => import('@/pages/finanzas/CombustibleApiPage').then(m => ({ default: m.CombustibleApiPage })))
+const AnticiposApiPage = lazy(() => import('@/pages/finanzas/AnticiposApiPage').then(m => ({ default: m.AnticiposApiPage })))
+const ProveedoresApiPage = lazy(() => import('@/pages/finanzas/ProveedoresApiPage').then(m => ({ default: m.ProveedoresApiPage })))
+const EmpleadosNominaApiPage = lazy(() => import('@/pages/finanzas/EmpleadosNominaApiPage').then(m => ({ default: m.EmpleadosNominaApiPage })))
+const CalendarioTurnosApiPage = lazy(() => import('@/pages/finanzas/CalendarioTurnosApiPage').then(m => ({ default: m.CalendarioTurnosApiPage })))
+const PrestamosFinancierosApiPage = lazy(() => import('@/pages/finanzas/PrestamosFinancierosApiPage').then(m => ({ default: m.PrestamosFinancierosApiPage })))
+const AlquileresApiPage = lazy(() => import('@/pages/finanzas/AlquileresApiPage').then(m => ({ default: m.AlquileresApiPage })))
+const TesoreriaApiPage = lazy(() => import('@/pages/finanzas/TesoreriaApiPage').then(m => ({ default: m.TesoreriaApiPage })))
+const ImpuestosApiPage = lazy(() => import('@/pages/finanzas/ImpuestosApiPage').then(m => ({ default: m.ImpuestosApiPage })))
+const ImportacionesPage = lazy(() => import('@/pages/importaciones/ImportacionesWip').then(m => ({ default: m.ImportacionesPage })))
+const GastosPuertoPage = lazy(() => import('@/pages/importaciones/ImportacionesWip').then(m => ({ default: m.GastosPuertoPage })))
+const TransfiguraPage = lazy(() => import('@/pages/importaciones/ImportacionesWip').then(m => ({ default: m.TransfiguraPage })))
+const AdelantosImportacionesPage = lazy(() => import('@/pages/importaciones/ImportacionesWip').then(m => ({ default: m.AdelantosImportacionesPage })))
+const RegaliasPage = lazy(() => import('@/pages/importaciones/ImportacionesWip').then(m => ({ default: m.RegaliasPage })))
+const InversionPlantaPage = lazy(() => import('@/pages/importaciones/InversionPlantaPage').then(m => ({ default: m.InversionPlantaPage })))
+const CalendarioPlantaPage = lazy(() => import('@/pages/planta/CalendarioPlantaPage').then(m => ({ default: m.CalendarioPlantaPage })))
+const UsuariosPage = lazy(() => import('@/pages/usuarios/UsuariosPage').then(m => ({ default: m.UsuariosPage })))
+const InformesPage = lazy(() => import('@/pages/informes/InformesPage').then(m => ({ default: m.InformesPage })))
+const TrazabilidadLotePage = lazy(() => import('@/pages/informes/TrazabilidadLotePage').then(m => ({ default: m.TrazabilidadLotePage })))
+const GeneradorPowerBIPage = lazy(() => import('@/pages/powerbi/GeneradorPowerBIPage').then(m => ({ default: m.GeneradorPowerBIPage })))
 
 /** Redirige al panel si ya hay sesión (para /login, /recuperar, etc.). */
 function PublicOnly({ children }: { children: ReactNode }) {
@@ -108,10 +110,10 @@ function AppRoutes() {
         <Route path="/importaciones/regalias" element={<ProtectedRoute module="importaciones"><RegaliasPage /></ProtectedRoute>} />
         <Route path="/importaciones/inversion-planta" element={<ProtectedRoute module="importaciones"><InversionPlantaPage /></ProtectedRoute>} />
 
-        {/* Nómina */}
-        <Route path="/nomina" element={<ProtectedRoute module="nomina"><NominaPage /></ProtectedRoute>} />
-        <Route path="/nomina/calendario" element={<ProtectedRoute module="nomina"><CalendarioTurnosPage /></ProtectedRoute>} />
-        <Route path="/nomina/informes" element={<ProtectedRoute module="nomina"><InformesNominaPage /></ProtectedRoute>} />
+        {/* Nómina: rutas viejas (mock) redirigen a la versión con API */}
+        <Route path="/nomina" element={<Navigate to="/finanzas/nominas-api" replace />} />
+        <Route path="/nomina/calendario" element={<Navigate to="/finanzas/calendario-turnos-api" replace />} />
+        <Route path="/nomina/informes" element={<Navigate to="/finanzas/nominas-api" replace />} />
         <Route path="/nomina/empleados-api" element={<Navigate to="/finanzas/nominas-api" replace />} />
 
         {/* Planta y producción */}
@@ -119,7 +121,8 @@ function AppRoutes() {
 
         {/* Administración */}
         <Route path="/usuarios" element={<ProtectedRoute module="usuarios"><UsuariosPage /></ProtectedRoute>} />
-        <Route path="/informes" element={<ProtectedRoute module="powerbi"><InformesPage /></ProtectedRoute>} />
+        <Route path="/informes" element={<ProtectedRoute module="informes"><InformesPage /></ProtectedRoute>} />
+        <Route path="/informes/lote/:id" element={<ProtectedRoute module="informes"><TrazabilidadLotePage /></ProtectedRoute>} />
         <Route path="/powerbi/generador" element={<ProtectedRoute module="powerbi"><GeneradorPowerBIPage /></ProtectedRoute>} />
         <Route path="/sin-acceso" element={<NoAccessPage />} />
       </Route>
@@ -133,6 +136,7 @@ export default function App() {
   return (
     <AccessibilityProvider>
       <ToastProvider>
+        <ConfirmProvider>
         <AuthProvider>
           <DataProvider>
             <MaterialesProvider>
@@ -142,6 +146,7 @@ export default function App() {
             </MaterialesProvider>
           </DataProvider>
         </AuthProvider>
+        </ConfirmProvider>
       </ToastProvider>
     </AccessibilityProvider>
   )
