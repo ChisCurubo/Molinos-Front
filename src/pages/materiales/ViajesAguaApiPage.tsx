@@ -1,5 +1,4 @@
 import { useTabParam } from '@/hooks/useTabParam'
-import { MESES } from '@/components/common/FilterBar'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Droplets, HandCoins, ImageIcon, Pencil, Plus, RefreshCw, X } from 'lucide-react'
 import { Button, Card, Input, KpiTile, Modal, Pagination, useToast } from '@/components/ui'
@@ -9,16 +8,13 @@ import { DuenoSelect } from '@/components/common/CatalogSelectors'
 import { useCanWrite } from '@/hooks/usePermissions'
 import { apiError } from '@/api/client'
 import { formatCOP, formatDate, todayISO } from '@/utils/format'
+import { periodoDe, moverPeriodo, semanaALunes, fechaASemana, UNIDAD, type ModoPeriodo } from '@/utils/periodo'
 import { materialApi, num, type AguaReporteMensual, type AguaViaje } from '@/api/material'
 import { PagoAguaTab } from './PagoAguaApiPage'
 
 const cop = formatCOP
 
-// ── Helpers período ───────────────────────────────────────────
-function periodoLabel(yyyymm: string): string {
-  const [y, m] = yyyymm.split('-')
-  return `${MESES[Number(m) - 1]} ${y}`
-}
+// ── Helpers ───────────────────────────────────────────────────
 function duenoLabel(nombre: string | null, alias: string | null): string {
   if (!nombre) return '—'
   return alias && alias !== nombre ? `${nombre} (${alias})` : nombre
@@ -33,11 +29,14 @@ export function ViajesAguaApiPage() {
   const canWrite = useCanWrite('materiales')
   const toast = useToast()
 
-  // Período seleccionado (mes)
-  const currentMonth = todayISO().slice(0, 7)
-  const [selMonth, setSelMonth] = useState<string>(currentMonth)
-  const anio = Number(selMonth.slice(0, 4))
-  const mes = Number(selMonth.slice(5, 7))
+  // Período seleccionado: semana, mes o año (ref = cualquier día dentro del período)
+  const hoy = todayISO()
+  const [modo, setModo] = useState<ModoPeriodo>('mes')
+  const [ref, setRef] = useState<string>(hoy)
+  const periodo = periodoDe(modo, ref)
+  const esActual = hoy >= periodo.desde && hoy <= periodo.hasta
+  const hayMasReciente = periodoDe(modo, moverPeriodo(modo, ref, 1)).desde <= hoy // no se navega al futuro
+  const unidad = UNIDAD[modo]
 
   const [tab, setTab] = useTabParam<PageTab>(['conductores', 'registros', 'pago-agua'])
   const [fDueno, setFDueno] = useState('')
@@ -65,15 +64,12 @@ export function ViajesAguaApiPage() {
 
   const load = useCallback(() => {
     setLoading(true); setError(null)
-    materialApi.getAguaReporteMensual({ mes, anio })
+    materialApi.getAguaReporteMensual({ desde: periodo.desde, hasta: periodo.hasta })
       .then(setReporte).catch(e => setError(apiError(e).message)).finally(() => setLoading(false))
-  }, [mes, anio])
+  }, [periodo.desde, periodo.hasta])
   useEffect(() => { load() }, [load])
 
-  const shiftMonth = (delta: number) => {
-    const d = new Date(anio, mes - 1 + delta, 1)
-    setSelMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`)
-  }
+  const shift = (delta: number) => setRef(moverPeriodo(modo, ref, delta))
 
   const toggleExpand = (id: number) =>
     setExpanded(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
@@ -156,7 +152,7 @@ export function ViajesAguaApiPage() {
     <div className="page">
       <PageHeader
         title="Viajes de agua"
-        subtitle={`${periodoLabel(selMonth)} · ${duenos.length} conductores · ${totalViajes} viajes · Neto: ${cop(totalNeto)}`}
+        subtitle={`${periodo.label} · ${duenos.length} conductores · ${totalViajes} viajes · Neto: ${cop(totalNeto)}`}
         actions={canWrite && <Button icon={<Plus size={18} />} onClick={abrirNuevo}>Registrar viaje</Button>}
       />
       {!canWrite && <ReadOnlyBanner />}
@@ -186,20 +182,29 @@ export function ViajesAguaApiPage() {
       {/* Navegador de mes + filtros (compartido por "Por conductor" y "Todos los registros"; Pago de agua tiene su propio filtro de mes por dueño) */}
       {tab !== 'pago-agua' && (
       <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem', padding: '0.75rem 1rem', background: '#fafaf9', border: '1px solid #e5e7eb', borderRadius: 'var(--radius-md)' }}>
+        <div className="segment" role="group" aria-label="Tipo de período">
+          {(['semana', 'mes', 'anio'] as ModoPeriodo[]).map(m => (
+            <button key={m} type="button" aria-pressed={modo === m}
+              className={`segment__btn ${modo === m ? 'segment__btn--active' : ''}`}
+              onClick={() => { setModo(m); if (ref > hoy) setRef(hoy) }}>{m === 'anio' ? 'Año' : m === 'mes' ? 'Mes' : 'Semana'}</button>
+          ))}
+        </div>
         <span style={{ fontWeight: 700, fontSize: 'var(--fs-md)' }}>
-          {periodoLabel(selMonth)}{selMonth === currentMonth && <span className="badge badge--warning" style={{ marginLeft: '0.5rem' }}>Mes actual</span>}
+          {periodo.label}{esActual && <span className="badge badge--warning" style={{ marginLeft: '0.5rem' }}>{modo === 'semana' ? 'Semana actual' : modo === 'mes' ? 'Mes actual' : 'Año actual'}</span>}
         </span>
         <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
-          <button type="button" onClick={() => shiftMonth(-1)} title="Mes anterior"
+          <button type="button" onClick={() => shift(-1)} title={`Anterior (${unidad})`} aria-label={`Ir al ${unidad} anterior`}
             style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: 'pointer', color: 'var(--text)' }}>
             <ChevronLeft size={18} />
           </button>
-          <input className="field__input" type="month" value={selMonth} max={currentMonth} onChange={e => { if (e.target.value) setSelMonth(e.target.value) }} style={{ maxWidth: '10rem' }} />
-          <button type="button" onClick={() => shiftMonth(1)} disabled={selMonth >= currentMonth} title="Mes siguiente"
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: selMonth >= currentMonth ? 'not-allowed' : 'pointer', color: selMonth >= currentMonth ? 'var(--text-faint)' : 'var(--text)' }}>
+          {modo === 'mes' && <input className="field__input" type="month" aria-label="Elegir mes" value={ref.slice(0, 7)} max={hoy.slice(0, 7)} onChange={e => { if (e.target.value) setRef(`${e.target.value}-01`) }} style={{ maxWidth: '10rem' }} />}
+          {modo === 'semana' && <input className="field__input" type="week" aria-label="Elegir semana" value={fechaASemana(ref)} max={fechaASemana(hoy)} onChange={e => { const l = semanaALunes(e.target.value); if (l) setRef(l) }} style={{ maxWidth: '11rem' }} />}
+          {modo === 'anio' && <input className="field__input" type="number" aria-label="Elegir año" value={ref.slice(0, 4)} min={2000} max={Number(hoy.slice(0, 4))} onChange={e => { const y = Number(e.target.value); if (y >= 2000 && y <= Number(hoy.slice(0, 4))) setRef(`${y}-01-01`) }} style={{ maxWidth: '6.5rem' }} />}
+          <button type="button" onClick={() => shift(1)} disabled={!hayMasReciente} title={`Siguiente (${unidad})`} aria-label={`Ir al ${unidad} siguiente`}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: !hayMasReciente ? 'not-allowed' : 'pointer', color: !hayMasReciente ? 'var(--text-faint)' : 'var(--text)' }}>
             <ChevronRight size={18} />
           </button>
-          {selMonth !== currentMonth && <button type="button" onClick={() => setSelMonth(currentMonth)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--fs-sm)', color: 'var(--amber-700)', textDecoration: 'underline' }}>Hoy</button>}
+          {!esActual && <button type="button" onClick={() => setRef(hoy)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--fs-sm)', color: 'var(--amber-700)', textDecoration: 'underline' }}>Hoy</button>}
         </div>
         {tab === 'conductores' && (
           <>
@@ -231,8 +236,8 @@ export function ViajesAguaApiPage() {
             {error} · <button onClick={load} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button>
           </p></Card>
         ) : conductoresFiltrados.length === 0 ? (
-          <Card title={periodoLabel(selMonth)}>
-            <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem 0' }}>Sin actividad en {periodoLabel(selMonth)}.</p>
+          <Card title={periodo.label}>
+            <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem 0' }}>Sin actividad en {periodo.label}.</p>
           </Card>
         ) : conductoresFiltrados.map(d => {
           const rs = d.resumen
@@ -254,12 +259,12 @@ export function ViajesAguaApiPage() {
 
                 <div style={{ marginLeft: 'auto', display: 'flex', gap: '1.1rem', alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--fs-xs)' }}>
                   {saldoInicio > 0.01 && (
-                    <span className="badge badge--warning" title="Deuda arrastrada de meses anteriores, aún sin pagar" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <span className="badge badge--warning" title="Deuda arrastrada de períodos anteriores, aún sin pagar" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <AlertTriangle size={12} /> Arrastra {cop(saldoInicio)}
                     </span>
                   )}
                   {saldoInicio < -0.01 && <span style={{ color: '#15803d' }}>A favor <strong>{cop(Math.abs(saldoInicio))}</strong></span>}
-                  <span>Neto mes <strong>{cop(neto)}</strong></span>
+                  <span>Neto {unidad} <strong>{cop(neto)}</strong></span>
                   <span style={{ color: '#15803d' }}>Abonado <strong>{cop(abonado)}</strong></span>
                   <div style={{ minWidth: 110 }}>
                     <div style={{ height: 7, background: '#e5e7eb', borderRadius: 99, overflow: 'hidden' }}>
@@ -328,10 +333,10 @@ export function ViajesAguaApiPage() {
                     </div>
                     )
 
-                  {/* Resumen del mes (arrastre) */}
+                  {/* Resumen del período (arrastre) */}
                   <div className="callout" style={{ marginTop: '0.75rem', display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--fs-sm)' }}>
                     {saldoInicio !== 0 && <span style={saldoInicio > 0 ? { color: 'var(--rose-700)', fontWeight: 700 } : undefined}>Saldo inicio: <strong>{cop(Math.abs(saldoInicio))}</strong> {saldoInicio > 0 ? '(arrastrado de meses anteriores)' : '(a favor)'}</span>}
-                    <span>+ Neto mes: <strong style={{ color: 'var(--green-700)' }}>{cop(neto)}</strong></span>
+                    <span>+ Neto {unidad}: <strong style={{ color: 'var(--green-700)' }}>{cop(neto)}</strong></span>
                     {abonado > 0 && <span>− Abonado: <strong>{cop(abonado)}</strong></span>}
                     <span style={{ fontWeight: 800, color: saldo > 0 ? 'var(--rose-700)' : 'var(--text-muted)' }}>= Saldo fin: {cop(saldo)}</span>
                     {canWrite && <Button size="sm" icon={<HandCoins size={13} />} onClick={() => setTab('pago-agua')} style={{ marginLeft: 'auto' }}>Ir a pago de agua</Button>}
@@ -346,7 +351,7 @@ export function ViajesAguaApiPage() {
 
       {/* ── Tab: Todos los registros ── */}
       {tab === 'registros' && (
-        <Card title={`Todos los registros — ${periodoLabel(selMonth)} (${registrosPlanos.length})`}>
+        <Card title={`Todos los registros — ${periodo.label} (${registrosPlanos.length})`}>
           <div className="table-wrap">
             <table className="data-table">
               <thead>
