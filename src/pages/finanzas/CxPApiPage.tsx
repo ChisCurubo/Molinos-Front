@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Banknote, ChevronLeft, ChevronRight, FileText, Pencil, Plus, RefreshCw, Trash2, Wallet } from 'lucide-react'
+import { SortTh, toggleSort, type SortState } from '@/components/common/SortTh'
+import { EmptyState } from '@/components/common/Page'
+import { Pagination } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
+import { InfoTip } from '@/components/ui'
+import { FilterBar, FilterSep, MonthSwitcher } from '@/components/common/FilterBar'
+import { Banknote, FileText, Pencil, Plus, RefreshCw, Trash2, Wallet } from 'lucide-react'
 import { Button, Card, Input, KpiTile, Modal, Select, useToast } from '@/components/ui'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
@@ -69,15 +75,12 @@ export function CxPApiPage() {
   const now = new Date()
   const [mes, setMes] = useState(now.getMonth() + 1)
   const [anio, setAnio] = useState(now.getFullYear())
-  const shiftMonth = (delta: number) => {
-    const d = new Date(anio, mes - 1 + delta, 1)
-    setMes(d.getMonth() + 1); setAnio(d.getFullYear())
-  }
-  const esMesActual = mes === now.getMonth() + 1 && anio === now.getFullYear()
 
   const categorias = useCategoriasCxp()
   const proveedoresPagables = useProveedoresPagables()
   const [fCategoria, setFCategoria] = useState<number | ''>('')
+  const [buscaCxp, setBuscaCxp] = useState('')
+  const [sortCxp, setSortCxp] = useState<SortState>({ key: 'fecha', dir: 'desc' })
   const [cuentaSubTab, setCuentaSubTab] = useState<'pendientes' | 'abonadas'>('pendientes')
   const [page, setPage] = useState(1)
 
@@ -101,6 +104,18 @@ export function CxPApiPage() {
     const todas = resp?.cuentas ?? []
     return cuentaSubTab === 'pendientes' ? todas.filter(c => c.estado !== 'pagado') : todas
   }, [resp, cuentaSubTab])
+  const cuentasVisibles = useMemo(() => {
+    const q = buscaCxp.trim().toLowerCase()
+    const lista = q ? cuentas.filter(c => (c.concepto ?? '').toLowerCase().includes(q) || (c.beneficiario ?? '').toLowerCase().includes(q)) : cuentas
+    return [...lista].sort((a, b) => {
+      let cmp = 0
+      if (sortCxp.key === 'concepto') cmp = (a.concepto ?? '').localeCompare(b.concepto ?? '')
+      else if (sortCxp.key === 'saldo') cmp = num(a.saldo) - num(b.saldo)
+      else if (sortCxp.key === 'fecha') cmp = (a.fecha_creacion ?? '').localeCompare(b.fecha_creacion ?? '')
+      return sortCxp.dir === 'asc' ? cmp : -cmp
+    })
+  }, [cuentas, buscaCxp, sortCxp])
+
   const totales = useMemo(() => ({
     total: cuentas.reduce((s, c) => s + num(c.valor_total), 0),
     pagado: cuentas.reduce((s, c) => s + num(c.valor_pagado), 0),
@@ -165,15 +180,10 @@ export function CxPApiPage() {
 
       {tab === 'cuentas' && (
         <>
-          <div className="callout" style={{ marginBottom: '1rem', display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 'var(--fs-sm)' }}>
-            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2, color: 'var(--amber-700)' }} />
-            <span>
-              Este listado es genérico: junta las CxP de <strong>todos</strong> los módulos, pero desde aquí solo se puede pagar a <strong>proveedores</strong>.
+          <InfoTip>Este listado es genérico: junta las CxP de <strong>todos</strong> los módulos, pero desde aquí solo se puede pagar a <strong>proveedores</strong>.
               Mineros y dueños de volqueta se pagan desde su módulo dedicado (Pago de material / Flete / Agua), y los transportadores de mula —aunque
               son proveedores— solo se pagan desde Pago de mulas, para no saltarse esa cascada. "Pagar" aquí suma directo al saldo, sin dejar
-              historial de abonos individuales — úsalo solo para cuentas sueltas de proveedor sin módulo propio.
-            </span>
-          </div>
+              historial de abonos individuales — úsalo solo para cuentas sueltas de proveedor sin módulo propio.</InfoTip>
 
           <div className="grid grid--kpi" style={{ marginBottom: '1rem' }}>
             <KpiTile label="Cuentas" value={cuentas.length} icon={<Wallet size={16} />} accent="emerald" />
@@ -182,19 +192,9 @@ export function CxPApiPage() {
             <KpiTile label="Saldo"   value={cop(totales.saldo)} accent="rose" />
           </div>
 
-          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem', padding: '0.75rem 1rem', background: '#fafaf9', border: '1px solid #e5e7eb', borderRadius: 'var(--radius-md)' }}>
-            <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
-              <button type="button" onClick={() => shiftMonth(-1)} title="Mes anterior"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: 'pointer' }}>
-                <ChevronLeft size={18} />
-              </button>
-              <span style={{ fontWeight: 700, minWidth: '11rem', textAlign: 'center' }}>{MESES[mes - 1]} {anio}{esMesActual && <span className="badge badge--warning" style={{ marginLeft: '0.5rem' }}>Actual</span>}</span>
-              <button type="button" onClick={() => shiftMonth(1)} disabled={esMesActual} title="Mes siguiente"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: esMesActual ? 'not-allowed' : 'pointer', color: esMesActual ? 'var(--text-faint)' : 'var(--text)' }}>
-                <ChevronRight size={18} />
-              </button>
-            </div>
-            <div style={{ width: 1, height: 30, background: '#e5e7eb' }} />
+          <FilterBar>
+            <MonthSwitcher mes={mes} anio={anio} onChange={(m, a) => { setMes(m); setAnio(a) }} />
+            <FilterSep />
             <select className="field__select" style={{ maxWidth: '13rem' }} value={fCategoria} onChange={e => setFCategoria(e.target.value === '' ? '' : Number(e.target.value))}>
               <option value="">Todas las categorías</option>
               {categorias.data.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
@@ -205,16 +205,17 @@ export function CxPApiPage() {
               <button role="tab" aria-selected={cuentaSubTab === 'abonadas'} className={`segment__btn ${cuentaSubTab === 'abonadas' ? 'segment__btn--active' : ''}`}
                 style={{ padding: '0.4rem 0.8rem', fontSize: 'var(--fs-sm)', minHeight: 'auto' }} onClick={() => setCuentaSubTab('abonadas')}>Abonadas</button>
             </div>
+            <Input label="Buscar" placeholder="Concepto o beneficiario…" value={buscaCxp} onChange={e => setBuscaCxp(e.target.value)} style={{ maxWidth: '16rem' }} />
             <Button variant="secondary" size="sm" icon={<RefreshCw size={14} />} onClick={load} style={{ marginLeft: 'auto' }}>Refrescar</Button>
-          </div>
+          </FilterBar>
 
-          <Card title={`Cuentas por pagar — ${cuentaSubTab === 'abonadas' ? 'Abonadas' : 'Pendientes'} (${cuentas.length})`}>
+          <Card title={`Cuentas por pagar — ${cuentaSubTab === 'abonadas' ? 'Abonadas' : 'Pendientes'} (${cuentasVisibles.length})`}>
             <div className="table-wrap">
               <table className="data-table">
                 <thead><tr>
-                  <th style={{ minWidth: '16rem' }}>Concepto</th>
-                  <th style={{ textAlign: 'right', minWidth: '10rem' }}>Saldo · Total</th>
-                  <th style={{ minWidth: '8rem' }}>Estado · Fecha</th>
+                  <SortTh label="Concepto" sortKey="concepto" sort={sortCxp} onSort={k => setSortCxp(s => toggleSort(s, k))} />
+                  <SortTh label="Saldo · Total" sortKey="saldo" sort={sortCxp} onSort={k => setSortCxp(s => toggleSort(s, k))} align="right" />
+                  <SortTh label="Estado · Fecha" sortKey="fecha" sort={sortCxp} onSort={k => setSortCxp(s => toggleSort(s, k))} />
                   {canWrite && <th style={{ minWidth: '8rem' }}></th>}
                 </tr></thead>
                 <tbody>
@@ -224,11 +225,9 @@ export function CxPApiPage() {
                     <tr><td colSpan={canWrite ? 4 : 3} style={{ textAlign: 'center', padding: '2rem', color: 'var(--rose-600)' }}>
                       {error} · <button onClick={load} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button>
                     </td></tr>
-                  ) : cuentas.length === 0 ? (
-                    <tr><td colSpan={canWrite ? 4 : 3} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                      Sin cuentas {cuentaSubTab === 'abonadas' ? 'abonadas' : 'pendientes'} para {MESES[mes - 1]} {anio}.
-                    </td></tr>
-                  ) : cuentas.map(c => {
+                  ) : cuentasVisibles.length === 0 ? (
+                    <tr><td colSpan={canWrite ? 4 : 3}><EmptyState title={`Sin cuentas ${cuentaSubTab === 'abonadas' ? 'abonadas' : 'pendientes'} en ${MESES[mes - 1]} ${anio}`} hint={buscaCxp ? 'Prueba con otra búsqueda.' : 'Cambia de mes para ver otras cuentas.'} /></td></tr>
+                  ) : cuentasVisibles.map(c => {
                     const eb = ESTADO_BADGE[c.estado] ?? { label: c.estado, cls: 'badge--neutral' }
                     const saldo = num(c.saldo)
                     const pct = num(c.valor_total) > 0 ? Math.min(num(c.valor_pagado) / num(c.valor_total), 1) : (num(c.valor_pagado) > 0 ? 1 : 0)
@@ -283,13 +282,7 @@ export function CxPApiPage() {
                 </tbody>
               </table>
             </div>
-            {resp && resp.pagination.total_pages > 1 && (
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem', alignItems: 'center', marginTop: '0.75rem' }}>
-                <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Anterior</Button>
-                <span style={{ fontSize: 'var(--fs-sm)' }}>Página {resp.pagination.page} de {resp.pagination.total_pages}</span>
-                <Button size="sm" variant="secondary" disabled={page >= resp.pagination.total_pages} onClick={() => setPage(p => p + 1)}>Siguiente</Button>
-              </div>
-            )}
+            {resp && resp.pagination.total_pages > 1 && <Pagination pagina={page} paginas={resp.pagination.total_pages} total={resp.pagination.total} porPagina={50} onChange={setPage} />}
           </Card>
         </>
       )}
@@ -370,11 +363,6 @@ function LibroGastosTab({ canWrite }: { canWrite: boolean }) {
   const now = new Date()
   const [mes, setMes] = useState(now.getMonth() + 1)
   const [anio, setAnio] = useState(now.getFullYear())
-  const esMesActual = mes === now.getMonth() + 1 && anio === now.getFullYear()
-  const shiftMonth = (delta: number) => {
-    const d = new Date(anio, mes - 1 + delta, 1)
-    setMes(d.getMonth() + 1); setAnio(d.getFullYear())
-  }
   const [fCategoria, setFCategoria] = useState('')
   const [fCuentaBancaria, setFCuentaBancaria] = useState<number | ''>('')
   const cuentasBancarias = useCuentasBancarias()
@@ -421,6 +409,7 @@ function LibroGastosTab({ canWrite }: { canWrite: boolean }) {
   const categoriasPresentes = useMemo(() => Array.from(new Set(visibles.map(g => g.categoria))).sort(), [visibles])
   const filtrados = useMemo(() => fCategoria ? visibles.filter(g => g.categoria === fCategoria) : visibles, [visibles, fCategoria])
   const total = useMemo(() => filtrados.reduce((s, g) => s + num(g.monto), 0), [filtrados])
+  const pag = usePaginado(filtrados)
 
   // ── Nuevo gasto directo ──────────────────────────────────────
   const [modal, setModal] = useState<null | 'nuevo' | LibroGastoItem>(null)
@@ -461,19 +450,9 @@ function LibroGastosTab({ canWrite }: { canWrite: boolean }) {
 
   return (
     <>
-      <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem', padding: '0.75rem 1rem', background: '#fafaf9', border: '1px solid #e5e7eb', borderRadius: 'var(--radius-md)' }}>
-        <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
-          <button type="button" onClick={() => shiftMonth(-1)} title="Mes anterior"
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: 'pointer' }}>
-            <ChevronLeft size={18} />
-          </button>
-          <span style={{ fontWeight: 700, minWidth: '11rem', textAlign: 'center' }}>{MESES[mes - 1]} {anio}{esMesActual && <span className="badge badge--warning" style={{ marginLeft: '0.5rem' }}>Actual</span>}</span>
-          <button type="button" onClick={() => shiftMonth(1)} disabled={esMesActual} title="Mes siguiente"
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)', background: '#fff', cursor: esMesActual ? 'not-allowed' : 'pointer', color: esMesActual ? 'var(--text-faint)' : 'var(--text)' }}>
-            <ChevronRight size={18} />
-          </button>
-        </div>
-        <div style={{ width: 1, height: 30, background: '#e5e7eb' }} />
+      <FilterBar>
+        <MonthSwitcher mes={mes} anio={anio} onChange={(m, a) => { setMes(m); setAnio(a) }} />
+        <FilterSep />
         <select className="field__select" style={{ maxWidth: '13rem' }} value={fCategoria} onChange={e => setFCategoria(e.target.value)}>
           <option value="">Todas las categorías</option>
           {categoriasPresentes.map(c => <option key={c} value={c}>{c}</option>)}
@@ -485,7 +464,7 @@ function LibroGastosTab({ canWrite }: { canWrite: boolean }) {
         </select>
         <Button variant="secondary" size="sm" icon={<RefreshCw size={14} />} onClick={load}>Refrescar</Button>
         {canWrite && <Button size="sm" icon={<Plus size={16} />} onClick={abrirNuevo} style={{ marginLeft: 'auto' }}>Nuevo gasto directo</Button>}
-      </div>
+      </FilterBar>
 
       <Card title={`Gastos de ${MESES[mes - 1]} ${anio} (${filtrados.length})`} actions={<strong className="mono">Total: {cop(total)}</strong>}>
         <div className="table-wrap">
@@ -502,11 +481,11 @@ function LibroGastosTab({ canWrite }: { canWrite: boolean }) {
                   {error} · <button onClick={load} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button>
                 </td></tr>
               ) : filtrados.length === 0 ? (
-                <tr><td colSpan={canWrite ? 8 : 7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Sin gastos para {MESES[mes - 1]} {anio}.</td></tr>
-              ) : filtrados.map((g, i) => (
+                <tr><td colSpan={canWrite ? 8 : 7}><EmptyState title={`Sin gastos en ${MESES[mes - 1]} ${anio}`} hint="Cambia de mes o registra uno nuevo." /></td></tr>
+              ) : pag.filas.map((g, j) => (
                 <tr key={g.id}>
                   <td style={{ whiteSpace: 'nowrap' }}>{formatDate(g.fecha)}</td>
-                  <td><span className="badge" style={{ background: colorCategoria(g.categoria, g.color, i) + '22', color: colorCategoria(g.categoria, g.color, i) }}>{g.categoria}</span></td>
+                  <td><span className="badge" style={{ background: colorCategoria(g.categoria, g.color, j + pag.props.porPagina * (pag.props.pagina - 1)) + '22', color: colorCategoria(g.categoria, g.color, j + pag.props.porPagina * (pag.props.pagina - 1)) }}>{g.categoria}</span></td>
                   <td>{g.concepto}</td>
                   <td style={{ color: 'var(--text-faint)' }}>{g.beneficiario ?? '—'}</td>
                   <td style={{ color: 'var(--text-faint)' }}>{g.cuenta_bancaria ?? '—'}</td>
@@ -535,6 +514,7 @@ function LibroGastosTab({ canWrite }: { canWrite: boolean }) {
             </tbody>
           </table>
         </div>
+        {pag.mostrar && <Pagination {...pag.props} />}
       </Card>
 
       {/* ── Modal: Nuevo/editar gasto directo ── */}
@@ -543,9 +523,7 @@ function LibroGastosTab({ canWrite }: { canWrite: boolean }) {
           <Button variant="secondary" onClick={() => setModal(null)}>Cancelar</Button>
           <Button onClick={guardar} disabled={saving || !form.concepto.trim() || !(Number(form.monto) > 0)}>{saving ? 'Guardando…' : 'Guardar'}</Button>
         </>}>
-        <div className="callout" style={{ marginBottom: '1rem', fontSize: 'var(--fs-sm)' }}>
-          Gasto ya pagado en el momento (parqueadero, peaje, lavado…) — se crea como cuenta por pagar ya cancelada, con su abono, en un solo paso.
-        </div>
+        <InfoTip>Gasto ya pagado en el momento (parqueadero, peaje, lavado…) — se crea como cuenta por pagar ya cancelada, con su abono, en un solo paso.</InfoTip>
         <div className="grid grid--form">
           <Input label="Concepto" required style={{ gridColumn: '1 / -1' }} placeholder="Peaje, parqueadero, lavado de volqueta…" value={form.concepto} onChange={e => setForm(s => ({ ...s, concepto: e.target.value }))} />
           <Input label="Monto" type="number" mono step="1000" required value={form.monto} onChange={e => setForm(s => ({ ...s, monto: e.target.value }))} />

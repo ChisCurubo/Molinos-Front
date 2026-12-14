@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   Calculator, ChevronDown, ChevronUp, Landmark, Pencil, Percent, Plus, RefreshCw, TrendingUp, Trash2, Wallet,
 } from 'lucide-react'
-import { Badge, Button, Card, Input, KpiTile, Modal, Select, useToast } from '@/components/ui'
+import { Badge, Button, Card, Input, KpiTile, Modal, Pagination, Select, useToast } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
 import { CuentaBancariaSelect } from '@/components/common/CatalogSelectors'
@@ -50,6 +51,7 @@ export function PrestamosFinancierosApiPage() {
   const canWrite = useCanWrite('finanzas')
   const toast = useToast()
   const { data, loading, error, reload } = usePrestamos()
+  const pag = usePaginado(data)
 
   // Historial real (interés + abonos) — se pide perezoso, solo al expandir.
   const [movimientos, setMovimientos] = useState<Record<number, MovimientoPrestamo[]>>({})
@@ -235,7 +237,7 @@ export function PrestamosFinancierosApiPage() {
           </p>
         ) : data.length === 0 ? (
           <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem 0' }}>Sin préstamos registrados.</p>
-        ) : data.map(p => {
+        ) : pag.filas.map(p => {
           const capital = num(p.monto_principal)
           const saldo = num(p.saldo_pendiente)
           const abonado = capital - saldo
@@ -329,6 +331,7 @@ export function PrestamosFinancierosApiPage() {
             </div>
           )
         })}
+        {!loading && !error && pag.mostrar && <Pagination {...pag.props} />}
       </Card>
 
       {/* ── Modal: Nuevo / Editar préstamo ── */}

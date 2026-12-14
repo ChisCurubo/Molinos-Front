@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CircleDollarSign, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Pagination } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
+import { InfoTip } from '@/components/ui'
+import { CircleDollarSign, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Button, Card, Input, KpiTile, Modal, Select, useToast } from '@/components/ui'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
@@ -165,6 +168,7 @@ export function AnticiposApiPage() {
     } finally { setDeleting(false) }
   }
 
+  const pag = usePaginado(dataFiltrada)
   return (
     <div className="page">
       <PageHeader
@@ -174,16 +178,11 @@ export function AnticiposApiPage() {
       />
       {!canWrite && <ReadOnlyBanner />}
 
-      <div className="callout" style={{ marginBottom: '1rem', display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 'var(--fs-sm)' }}>
-        <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2, color: 'var(--amber-700)' }} />
-        <span>
-          Esta vista muestra el saldo a favor y los anticipos de <strong>todos</strong> los terceros (minero, dueño de volqueta, proveedor),
+      <InfoTip>Esta vista muestra el saldo a favor y los anticipos de <strong>todos</strong> los terceros (minero, dueño de volqueta, proveedor),
           pero solo se pueden <strong>registrar nuevos anticipos a proveedores</strong> (ni mineros/dueños ni transportadores de mula
           aparecen al crear uno — esos últimos se manejan solo desde Pago de mulas). El descuento automático del saldo a favor contra pagos
           futuros todavía no está integrado en los módulos dedicados — hoy se aplica manualmente eligiendo "Saldo a favor" como método de
-          pago en el abono correspondiente.
-        </span>
-      </div>
+          pago en el abono correspondiente.</InfoTip>
 
       <div className="grid grid--kpi" style={{ marginBottom: '1rem' }}>
         <KpiTile label="Anticipos" value={kpis.total} icon={<CircleDollarSign size={16} />} accent="emerald" />
@@ -231,7 +230,7 @@ export function AnticiposApiPage() {
                 </td></tr>
               ) : dataFiltrada.length === 0 ? (
                 <tr><td colSpan={canWrite ? 4 : 3} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Sin anticipos registrados.</td></tr>
-              ) : dataFiltrada.map(a => {
+              ) : pag.filas.map(a => {
                 const disponible = a.saldo_disponible != null ? num(a.saldo_disponible) : Math.max(0, num(a.monto) - num(a.monto_usado))
                 const eb = ESTADO_BADGE[a.estado ?? 'activo'] ?? { label: a.estado ?? '—', cls: 'badge--neutral' }
                 return (
@@ -266,6 +265,7 @@ export function AnticiposApiPage() {
             </tbody>
           </table>
         </div>
+          {pag.mostrar && <Pagination {...pag.props} />}
       </Card>
 
       {/* ── Modal: Nuevo anticipo (solo proveedor) ── */}

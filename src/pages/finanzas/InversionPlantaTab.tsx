@@ -8,8 +8,10 @@
 // (Angela): ambos roles ya tienen permiso de escritura sobre `finanzas`
 // (ver src/auth/permissions.ts), así que es la misma data en los dos sitios.
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { InfoTip } from '@/components/ui'
 import { Banknote, Plus, RefreshCw, TrendingUp } from 'lucide-react'
-import { Button, Card, Input, KpiTile, Modal, Select, useToast } from '@/components/ui'
+import { Button, Card, Input, KpiTile, Modal, Pagination, Select, useToast } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
 import { apiError } from '@/api/client'
 import { num } from '@/api/material'
 import { formatCOP, formatDate, todayISO } from '@/utils/format'
@@ -42,6 +44,7 @@ export function InversionPlantaTab({ canWrite }: { canWrite: boolean }) {
   const [data, setData] = useState<CxpCuenta[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const pag = usePaginado(data)
   const load = useCallback(() => {
     if (!categoria) { setData([]); setLoading(false); return }
     setLoading(true); setError(null)
@@ -115,9 +118,7 @@ export function InversionPlantaTab({ canWrite }: { canWrite: boolean }) {
 
   return (
     <>
-      <div className="callout" style={{ marginBottom: '1rem', fontSize: 'var(--fs-sm)' }}>
-        Compras que benefician la planta a futuro — ampliarla o mejorarla (maquinaria, obras, una excavadora, etc.) — en vez de un gasto operativo del día a día.
-      </div>
+      <InfoTip>Compras que benefician la planta a futuro — ampliarla o mejorarla (maquinaria, obras, una excavadora, etc.) — en vez de un gasto operativo del día a día.</InfoTip>
 
       <div className="grid grid--kpi" style={{ marginBottom: '1rem' }}>
         <KpiTile label="Inversiones" value={data.length} icon={<TrendingUp size={16} />} accent="emerald" />
@@ -148,7 +149,7 @@ export function InversionPlantaTab({ canWrite }: { canWrite: boolean }) {
                 </td></tr>
               ) : data.length === 0 ? (
                 <tr><td colSpan={canWrite ? 5 : 4} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Sin inversiones registradas todavía.</td></tr>
-              ) : data.map(c => {
+              ) : pag.filas.map(c => {
                 const eb = ESTADO_BADGE[c.estado] ?? { label: c.estado, cls: 'badge--neutral' }
                 const saldo = num(c.saldo)
                 return (
@@ -170,6 +171,7 @@ export function InversionPlantaTab({ canWrite }: { canWrite: boolean }) {
             </tbody>
           </table>
         </div>
+        {pag.mostrar && <Pagination {...pag.props} />}
       </Card>
 
       <Modal open={modal} title="Nueva inversión de planta" onClose={() => setModal(false)}
