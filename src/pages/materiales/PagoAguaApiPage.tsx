@@ -1,9 +1,12 @@
+import { useTabParam } from '@/hooks/useTabParam'
+import { useSoloUna } from '@/hooks/useSoloUna'
 import { useCallback, useEffect, useState } from 'react'
 import {
   AlertCircle, Banknote, ChevronDown, ChevronRight, FileText, HandCoins,
   Pencil, RefreshCw, Trash2,
 } from 'lucide-react'
-import { Button, Card, Input, KpiTile, Modal, Select, useToast } from '@/components/ui'
+import { Button, Card, Input, KpiTile, Modal, Pagination, Select, useToast, useConfirm } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
 import { DuenoSelect, CuentaBancariaSelect } from '@/components/common/CatalogSelectors'
 import { ComprobanteInput } from '@/components/common/ComprobanteInput'
 import { useCanWrite } from '@/hooks/usePermissions'
@@ -49,10 +52,11 @@ export function PagoAguaTab() {
   const canWrite = useCanWrite('materiales')
   const toast = useToast()
 
-  const [tab, setTab] = useState<PageTab>('dashboard')
+  const [tab, setTab] = useTabParam<PageTab>(['dashboard', 'historial'], 'sub')
 
   // ── Dashboard ────────────────────────────────────────────────
   const [duenos, setDuenos] = useState<DuenoAguaResumen[]>([])
+  const pagDuenos = usePaginado(duenos)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -169,14 +173,16 @@ export function PagoAguaTab() {
       await reloadDetalle(id); load()
     } catch (e) { toast.error(apiError(e).message) } finally { setSavingEdit(false) }
   }
-  const eliminarAbono = async (idDueno: number, idAbono: number) => {
-    if (!confirm('¿Eliminar este abono? La cuenta volverá a parcial/pendiente.')) return
+  const confirmar = useConfirm()
+  const soloUna = useSoloUna()
+  const eliminarAbono = soloUna(async (idDueno: number, idAbono: number) => {
+    if (!(await confirmar('¿Eliminar este abono? La cuenta volverá a parcial/pendiente.'))) return
     try {
       await pagosAguaApi.eliminarAbono(idAbono)
       toast.success('Abono eliminado')
       await reloadDetalle(idDueno); load()
     } catch (e) { toast.error(apiError(e).message) }
-  }
+  })
 
   // ── Render ──────────────────────────────────────────────────
   return (
@@ -213,7 +219,7 @@ export function PagoAguaTab() {
             <Card title="Sin pendientes"><p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem 0' }}>
               No hay dueños con saldo pendiente ni créditos de agua.
             </p></Card>
-          ) : duenos.map(d => {
+          ) : pagDuenos.filas.map(d => {
             const saldo = duenoSaldo(d), pagado = num(d.abonado), valor = num(d.neto_total)
             const isOpen = expanded.has(d.id)
             const det = detalles[d.id]
@@ -275,6 +281,7 @@ export function PagoAguaTab() {
               </div>
             )
           })}
+          {!loading && !error && pagDuenos.mostrar && <Pagination {...pagDuenos.props} />}
         </>
       )}
 

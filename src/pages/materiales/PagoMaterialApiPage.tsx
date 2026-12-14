@@ -1,9 +1,11 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
+import { useSoloUna } from '@/hooks/useSoloUna'
 import {
   AlertCircle, Banknote, ChevronDown, ChevronRight, FileText, FlaskConical, HandCoins, Pencil, Plus,
   RefreshCw, Trash2,
 } from 'lucide-react'
-import { Button, Card, Input, KpiTile, Modal, Select, useToast } from '@/components/ui'
+import { Button, Card, Input, KpiTile, Modal, Pagination, Select, useToast, useConfirm } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { MineroSelect, CuentaBancariaSelect } from '@/components/common/CatalogSelectors'
 import { ComprobanteInput } from '@/components/common/ComprobanteInput'
@@ -64,6 +66,7 @@ export function PagoMaterialApiPage() {
   const toast = useToast()
 
   const [cuentas, setCuentas] = useState<CuentaMaterialRow[]>([])
+  const pagCuentas = usePaginado(cuentas)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -219,14 +222,16 @@ export function PagoMaterialApiPage() {
       await reloadDetalle(id); load(); invalidateEntradas()
     } catch (e) { toast.error(apiError(e).message) } finally { setSavingAbono(false) }
   }
-  const eliminarAbono = async (idCuenta: number, idAbono: number) => {
-    if (!confirm('¿Eliminar este abono? La cuenta volverá a parcial/pendiente.')) return
+  const confirmar = useConfirm()
+  const soloUna = useSoloUna()
+  const eliminarAbono = soloUna(async (idCuenta: number, idAbono: number) => {
+    if (!(await confirmar('¿Eliminar este abono? La cuenta volverá a parcial/pendiente.'))) return
     try {
       await pagosMaterialApi.eliminarAbono(idAbono)
       toast.success('Abono eliminado')
       await reloadDetalle(idCuenta); load(); invalidateEntradas()
     } catch (e) { toast.error(apiError(e).message) }
-  }
+  })
 
   // ── Editar / anular cuenta ──────────────────────────────────
   const abrirEditCuenta = (c: CuentaMaterialRow) => {
@@ -248,14 +253,14 @@ export function PagoMaterialApiPage() {
       await reloadDetalle(id); load(); invalidateEntradas()
     } catch (e) { toast.error(apiError(e).message) } finally { setSavingEdit(false) }
   }
-  const anularCuenta = async (c: CuentaMaterialRow) => {
-    if (!confirm(`¿Anular la cuenta de ${mineroLabel(c)}? Si tiene abonos, elimínalos primero.`)) return
+  const anularCuenta = soloUna(async (c: CuentaMaterialRow) => {
+    if (!(await confirmar(`¿Anular la cuenta de ${mineroLabel(c)}? Si tiene abonos, elimínalos primero.`))) return
     try {
       await pagosMaterialApi.anularCuenta(c.id)
       toast.success('Cuenta anulada')
       load(); invalidateEntradas()
     } catch (e) { toast.error(apiError(e).message) }
-  }
+  })
 
   const editDetalle = editCuenta ? detalles[editCuenta.id] : undefined
 
@@ -303,7 +308,7 @@ export function PagoMaterialApiPage() {
             No hay cuentas de pago. Crea una agrupando volquetas de un mismo minero.
           </p>
         </Card>
-      ) : cuentas.map(c => {
+      ) : <>{pagCuentas.filas.map(c => {
         const valor = cuentaValor(c), pagado = cuentaPagado(c), saldo = cuentaSaldo(c)
         const isOpen = expanded.has(c.id)
         const det = detalles[c.id]
@@ -555,7 +560,7 @@ export function PagoMaterialApiPage() {
             )}
           </div>
         )
-      })}
+      })}{pagCuentas.mostrar && <Pagination {...pagCuentas.props} />}</>}
 
       {/* ── Modal: Nueva cuenta ── */}
       <Modal open={nuevaOpen} title="Nueva cuenta de pago" onClose={() => setNuevaOpen(false)}

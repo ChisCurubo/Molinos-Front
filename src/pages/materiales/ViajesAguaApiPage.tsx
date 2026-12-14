@@ -1,7 +1,9 @@
+import { useTabParam } from '@/hooks/useTabParam'
+import { MESES } from '@/components/common/FilterBar'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ComprobanteInput } from '@/components/common/ComprobanteInput'
-import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Droplets, FileText, HandCoins, ImageIcon, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
-import { Button, Card, Input, KpiTile, Modal, useToast } from '@/components/ui'
+import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Droplets, HandCoins, ImageIcon, Pencil, Plus, RefreshCw, X } from 'lucide-react'
+import { Button, Card, Input, KpiTile, Modal, Pagination, useToast } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { DuenoSelect } from '@/components/common/CatalogSelectors'
 import { useCanWrite } from '@/hooks/usePermissions'
@@ -9,12 +11,10 @@ import { apiError } from '@/api/client'
 import { formatCOP, formatDate, todayISO } from '@/utils/format'
 import { materialApi, num, type AguaReporteMensual, type AguaViaje } from '@/api/material'
 import { PagoAguaTab } from './PagoAguaApiPage'
-import { abrirUrl } from '@/utils/safeUrl'
 
 const cop = formatCOP
 
 // ── Helpers período ───────────────────────────────────────────
-const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
 function periodoLabel(yyyymm: string): string {
   const [y, m] = yyyymm.split('-')
   return `${MESES[Number(m) - 1]} ${y}`
@@ -23,20 +23,6 @@ function duenoLabel(nombre: string | null, alias: string | null): string {
   if (!nombre) return '—'
   return alias && alias !== nombre ? `${nombre} (${alias})` : nombre
 }
-function periodoEndDate(yyyymm: string): string {
-  const [y, m] = yyyymm.split('-').map(Number)
-  const d = new Date(y, m, 0)
-  return `${y}-${String(m).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-// ── Abonos — TEMPORAL en localStorage hasta que el backend tenga endpoint ──────
-// El abono es por dueño (pago parcial del total). Se resta del saldo en el front.
-interface AbonoAgua { id: number; id_dueno: number; fecha: string; monto: number; nota?: string; comprobante_url?: string }
-const LS_ABONOS = 'molinos_abonos_agua_api_v1'
-function loadAbonos(): AbonoAgua[] {
-  try { const r = localStorage.getItem(LS_ABONOS); return r ? JSON.parse(r) : [] } catch { return [] }
-}
-function saveAbonos(d: AbonoAgua[]) { try { localStorage.setItem(LS_ABONOS, JSON.stringify(d)) } catch { /* quota */ } }
 
 type PageTab = 'conductores' | 'registros' | 'pago-agua'
 
@@ -53,11 +39,10 @@ export function ViajesAguaApiPage() {
   const anio = Number(selMonth.slice(0, 4))
   const mes = Number(selMonth.slice(5, 7))
 
-  const [tab, setTab] = useState<PageTab>('conductores')
+  const [tab, setTab] = useTabParam<PageTab>(['conductores', 'registros', 'pago-agua'])
   const [fDueno, setFDueno] = useState('')
   const [fEstadoPago, setFEstadoPago] = useState('todos')
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
-  const [cardTab, setCardTab] = useState<Record<number, 'viajes' | 'abonos'>>({})
 
   // Reporte mensual (agrupado por dueño con arrastre de saldo)
   const [reporte, setReporte] = useState<AguaReporteMensual | null>(null)
@@ -78,11 +63,6 @@ export function ViajesAguaApiPage() {
     setFoto(file)
   }
 
-  // Abonos (temporal en localStorage)
-  const [abonos, setAbonos] = useState<AbonoAgua[]>(() => loadAbonos())
-  const [abonoTarget, setAbonoTarget] = useState<number | null>(null)
-  const [formAbono, setFormAbono] = useState({ fecha: todayISO(), monto: '', nota: '', comprobante: null as File | null })
-
   const load = useCallback(() => {
     setLoading(true); setError(null)
     materialApi.getAguaReporteMensual({ mes, anio })
@@ -100,26 +80,10 @@ export function ViajesAguaApiPage() {
 
   const duenos = reporte?.duenos ?? []
 
-  // Abonos aplicados al saldo del backend (saldo_fin llega con abonado=0).
-  const mesStart = `${selMonth}-01`
-  const mesEnd = periodoEndDate(selMonth)
-  const abonoInfo = (idDueno: number) => {
-    const propios = abonos.filter(a => a.id_dueno === idDueno)
-    const previos = propios.filter(a => a.fecha < mesStart).reduce((s, a) => s + a.monto, 0)
-    const delMes = propios.filter(a => a.fecha >= mesStart && a.fecha <= mesEnd).sort((a, b) => b.fecha.localeCompare(a.fecha))
-    const mesA = delMes.reduce((s, a) => s + a.monto, 0)
-    return { previos, mesA, delMes }
-  }
-  /** Saldo final ajustado restando los abonos locales (previos + del mes). */
-  const saldoAjustado = (idDueno: number, saldoFinBackend: number) => {
-    const { previos, mesA } = abonoInfo(idDueno)
-    return saldoFinBackend - previos - mesA
-  }
-
   // KPIs del período
   const totalViajes = duenos.reduce((s, d) => s + (Number(d.resumen.total_viajes) || 0), 0)
   const totalNeto = duenos.reduce((s, d) => s + num(d.resumen.neto_mes), 0)
-  const totalSaldo = duenos.reduce((s, d) => s + saldoAjustado(d.id_dueno, num(d.resumen.saldo_fin)), 0)
+  const totalSaldo = duenos.reduce((s, d) => s + num(d.resumen.saldo_fin), 0)
 
   // Lista plana (para "Todos los registros"), con el dueño de su grupo
   const registrosPlanos = useMemo(() => {
@@ -127,34 +91,18 @@ export function ViajesAguaApiPage() {
     return filas.sort((a, b) => (b.fecha ?? '').slice(0, 10).localeCompare((a.fecha ?? '').slice(0, 10)))
   }, [duenos])
 
+  const pag = usePaginado(registrosPlanos)
+
   // Filtro de la vista por conductor
   const conductoresFiltrados = duenos.filter(d => {
     if (fDueno && String(d.id_dueno) !== fDueno) return false
-    const { previos } = abonoInfo(d.id_dueno)
-    const saldo = saldoAjustado(d.id_dueno, num(d.resumen.saldo_fin))
-    const arrastre = num(d.resumen.saldo_inicio) - previos // deuda no pagada de meses anteriores
+    const saldo = num(d.resumen.saldo_fin)
+    const arrastre = num(d.resumen.saldo_inicio) // deuda no pagada de meses anteriores
     if (fEstadoPago === 'pagado' && saldo > 0.01) return false
     if (fEstadoPago === 'pendiente' && saldo <= 0.01) return false
     if (fEstadoPago === 'arrastre' && arrastre <= 0.01) return false
     return true
   })
-
-  // ── Abonos CRUD (temporal en localStorage) ──────────────
-  const abrirAbono = (idDueno: number) => { setAbonoTarget(idDueno); setFormAbono({ fecha: todayISO(), monto: '', nota: '', comprobante: null }) }
-  const guardarAbono = () => {
-    if (abonoTarget == null || !formAbono.monto) { toast.error('Ingresa el monto del abono'); return }
-    const nuevo: AbonoAgua = {
-      id: Date.now(), id_dueno: abonoTarget, fecha: formAbono.fecha, monto: Number(formAbono.monto),
-      nota: formAbono.nota.trim() || undefined, comprobante_url: formAbono.comprobante?.name,
-    }
-    setAbonos(prev => { const n = [nuevo, ...prev]; saveAbonos(n); return n })
-    setAbonoTarget(null)
-    toast.success('Abono registrado')
-  }
-  const eliminarAbono = (id: number) => {
-    if (!confirm('¿Eliminar este abono?')) return
-    setAbonos(prev => { const n = prev.filter(a => a.id !== id); saveAbonos(n); return n })
-  }
 
   // ── Registros CRUD ──────────────────────────────────────
   const abrirNuevo = () => { setEditReg(null); setFormReg(emptyReg()); setFotoFile(null); setRegOpen(true) }
@@ -213,12 +161,15 @@ export function ViajesAguaApiPage() {
       />
       {!canWrite && <ReadOnlyBanner />}
 
-      <div className="grid grid--kpi" style={{ marginBottom: '1.25rem' }}>
-        <KpiTile label="Conductores"     value={duenos.length} icon={<Droplets size={16} />} accent="emerald" />
-        <KpiTile label="Viajes totales"  value={totalViajes}                                  accent="green" />
-        <KpiTile label="Neto acumulado"  value={cop(totalNeto)}                               accent="brown" />
-        <KpiTile label="Saldo pendiente" value={cop(totalSaldo)}                              accent="rose" />
-      </div>
+      {/* "Pago de agua" trae sus propios KPIs: no duplicarlos. */}
+      {tab !== 'pago-agua' && (
+        <div className="grid grid--kpi" style={{ marginBottom: '1.25rem' }}>
+          <KpiTile label="Conductores"     value={duenos.length} icon={<Droplets size={16} />} accent="emerald" />
+          <KpiTile label="Viajes totales"  value={totalViajes}                                  accent="green" />
+          <KpiTile label="Neto acumulado"  value={cop(totalNeto)}                               accent="brown" />
+          <KpiTile label="Saldo pendiente" value={cop(totalSaldo)}                              accent="rose" />
+        </div>
+      )}
 
       <div className="segment" role="tablist" style={{ marginBottom: 18 }}>
         <button role="tab" aria-selected={tab === 'conductores'}
@@ -285,11 +236,10 @@ export function ViajesAguaApiPage() {
           </Card>
         ) : conductoresFiltrados.map(d => {
           const rs = d.resumen
-          const { previos, mesA, delMes } = abonoInfo(d.id_dueno)
-          const saldoInicio = num(rs.saldo_inicio) - previos
+          const saldoInicio = num(rs.saldo_inicio)
           const neto = num(rs.neto_mes)
-          const abonado = mesA
-          const saldo = saldoInicio + neto - abonado
+          const abonado = num(rs.abonado)
+          const saldo = num(rs.saldo_fin)
           const isOpen = expanded.has(d.id_dueno)
           const semaforo = saldo <= 0.01 ? '#16a34a' : abonado === 0 ? '#dc2626' : '#f59e0b'
           const pct = neto > 0 ? Math.min(abonado / neto, 1) : (abonado > 0 ? 1 : 0)
@@ -322,7 +272,7 @@ export function ViajesAguaApiPage() {
                   </span>
                   {canWrite && (
                     <span onClick={e => e.stopPropagation()}>
-                      <Button size="sm" icon={<HandCoins size={13} />} onClick={() => abrirAbono(d.id_dueno)}>Abonar</Button>
+                      <Button size="sm" icon={<HandCoins size={13} />} onClick={() => setTab('pago-agua')}>Abonar</Button>
                     </span>
                   )}
                   {isOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
@@ -330,20 +280,9 @@ export function ViajesAguaApiPage() {
               </div>
 
               {isOpen && (() => {
-                const ct = cardTab[d.id_dueno] ?? 'viajes'
                 return (
                 <div style={{ borderTop: '1px solid #e5e7eb', padding: '0.75rem 1rem', background: '#fafaf9' }}>
-                  {/* Toggle Viajes / Abonos (como en la mock) */}
-                  <div className="segment" style={{ marginBottom: '0.75rem' }}>
-                    {(['viajes', 'abonos'] as const).map(k => (
-                      <button key={k} className={`segment__btn ${ct === k ? 'segment__btn--active' : ''}`}
-                        onClick={() => setCardTab(s => ({ ...s, [d.id_dueno]: k }))}>
-                        {k === 'viajes' ? `Viajes del período (${d.viajes.length})` : `Abonos (${delMes.length})`}
-                      </button>
-                    ))}
-                  </div>
-
-                  {ct === 'viajes' ? (
+                  <h4 style={{ margin: '0 0 0.5rem', fontSize: 'var(--fs-sm)' }}>Viajes del período ({d.viajes.length})</h4>
                     d.viajes.length === 0 ? <em style={{ color: 'var(--text-faint)', fontSize: 'var(--fs-sm)' }}>Sin viajes.</em> : (
                     <div className="table-wrap">
                       <table className="data-table" style={{ fontSize: 'var(--fs-sm)' }}>
@@ -368,7 +307,7 @@ export function ViajesAguaApiPage() {
                                 <td style={{ textAlign: 'right' }} className="mono">{acpm > 0 ? <span style={{ color: 'var(--amber-700)' }}>- {cop(acpm)}</span> : '—'}</td>
                                 <td style={{ textAlign: 'right', fontWeight: 700 }} className="mono">{cop(num(v.neto))}</td>
                                 {canWrite && (
-                                  <td><Button variant="secondary" size="sm" icon={<Pencil size={12} />} disabled={loadingEdit} onClick={() => abrirEdit(v.id)} /></td>
+                                  <td><Button aria-label="Editar" variant="secondary" size="sm" icon={<Pencil size={12} />} disabled={loadingEdit} onClick={() => abrirEdit(v.id)} /></td>
                                 )}
                               </tr>
                             )
@@ -388,41 +327,6 @@ export function ViajesAguaApiPage() {
                       </table>
                     </div>
                     )
-                  ) : (
-                    delMes.length === 0 ? <em style={{ color: 'var(--text-faint)', fontSize: 'var(--fs-sm)' }}>Sin abonos.</em> : (
-                    <div className="table-wrap">
-                      <table className="data-table" style={{ fontSize: 'var(--fs-sm)' }}>
-                        <thead><tr>
-                          <th>Fecha</th>
-                          <th style={{ textAlign: 'right' }}>Monto</th>
-                          <th>Nota</th>
-                          <th style={{ textAlign: 'center' }}>Comp.</th>
-                          {canWrite && <th></th>}
-                        </tr></thead>
-                        <tbody>
-                          {delMes.map(a => (
-                            <tr key={a.id}>
-                              <td style={{ whiteSpace: 'nowrap' }}>{formatDate(a.fecha)}</td>
-                              <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--green-700)' }} className="mono">{cop(a.monto)}</td>
-                              <td style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{a.nota || '—'}</td>
-                              <td style={{ textAlign: 'center' }}>{a.comprobante_url
-                                ? <Button variant="ghost" size="sm" icon={<FileText size={13} />} title="Abrir comprobante" onClick={() => abrirUrl(a.comprobante_url)} />
-                                : <span style={{ color: 'var(--text-faint)' }}>—</span>}</td>
-                              {canWrite && <td><Button variant="ghost" size="sm" icon={<Trash2 size={13} />} title="Eliminar abono" onClick={() => eliminarAbono(a.id)} /></td>}
-                            </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr style={{ fontWeight: 700 }}>
-                            <td>Total abonado</td>
-                            <td style={{ textAlign: 'right', color: 'var(--green-700)' }} className="mono">{cop(abonado)}</td>
-                            <td colSpan={canWrite ? 3 : 2} />
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-                    )
-                  )}
 
                   {/* Resumen del mes (arrastre) */}
                   <div className="callout" style={{ marginTop: '0.75rem', display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap', fontSize: 'var(--fs-sm)' }}>
@@ -430,7 +334,7 @@ export function ViajesAguaApiPage() {
                     <span>+ Neto mes: <strong style={{ color: 'var(--green-700)' }}>{cop(neto)}</strong></span>
                     {abonado > 0 && <span>− Abonado: <strong>{cop(abonado)}</strong></span>}
                     <span style={{ fontWeight: 800, color: saldo > 0 ? 'var(--rose-700)' : 'var(--text-muted)' }}>= Saldo fin: {cop(saldo)}</span>
-                    {canWrite && <Button size="sm" icon={<HandCoins size={13} />} onClick={() => abrirAbono(d.id_dueno)} style={{ marginLeft: 'auto' }}>Registrar abono</Button>}
+                    {canWrite && <Button size="sm" icon={<HandCoins size={13} />} onClick={() => setTab('pago-agua')} style={{ marginLeft: 'auto' }}>Ir a pago de agua</Button>}
                   </div>
                 </div>
                 )
@@ -463,7 +367,7 @@ export function ViajesAguaApiPage() {
                   <tr><td colSpan={canWrite ? 8 : 7} style={{ textAlign: 'center', color: 'var(--rose-600)', padding: '2rem' }}>{error} · <button onClick={load} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button></td></tr>
                 ) : registrosPlanos.length === 0 ? (
                   <tr><td colSpan={canWrite ? 8 : 7} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Sin registros</td></tr>
-                ) : registrosPlanos.map(v => {
+                ) : pag.filas.map(v => {
                   const acpm = num(v.acpm)
                   return (
                     <tr key={v.id} style={acpm > 0 ? { background: 'var(--amber-50)' } : undefined}>
@@ -475,7 +379,7 @@ export function ViajesAguaApiPage() {
                       <td style={{ textAlign: 'right' }} className="mono">{acpm > 0 ? <span style={{ color: 'var(--amber-700)' }}>- {cop(acpm)}</span> : '—'}</td>
                       <td style={{ textAlign: 'right', fontWeight: 700 }} className="mono">{cop(num(v.neto))}</td>
                       {canWrite && (
-                        <td><Button variant="secondary" size="sm" icon={<Pencil size={13} />} disabled={loadingEdit} onClick={() => abrirEdit(v.id)} /></td>
+                        <td><Button aria-label="Editar" variant="secondary" size="sm" icon={<Pencil size={13} />} disabled={loadingEdit} onClick={() => abrirEdit(v.id)} /></td>
                       )}
                     </tr>
                   )
@@ -494,6 +398,7 @@ export function ViajesAguaApiPage() {
               )}
             </table>
           </div>
+          {pag.mostrar && <Pagination {...pag.props} />}
         </Card>
       )}
 
@@ -544,46 +449,6 @@ export function ViajesAguaApiPage() {
           </div>
         )}
       </Modal>
-
-      {/* ── Modal: Registrar abono (temporal en localStorage) ── */}
-      {(() => {
-        const dTarget = abonoTarget != null ? duenos.find(d => d.id_dueno === abonoTarget) : undefined
-        const saldoActual = dTarget ? saldoAjustado(dTarget.id_dueno, num(dTarget.resumen.saldo_fin)) : 0
-        const montoNum = Number(formAbono.monto) || 0
-        return (
-          <Modal open={abonoTarget != null} title={`Registrar abono — ${dTarget ? duenoLabel(dTarget.dueno, dTarget.alias) : ''}`}
-            onClose={() => setAbonoTarget(null)}
-            footer={<>
-              <Button variant="secondary" onClick={() => setAbonoTarget(null)}>Cancelar</Button>
-              <Button onClick={guardarAbono} disabled={!formAbono.monto}>Registrar abono</Button>
-            </>}>
-            {dTarget && (
-              <div className="callout" style={{ marginBottom: '1rem' }}>
-                Neto del mes: <strong>{cop(num(dTarget.resumen.neto_mes))}</strong>
-                {' · '}<span style={{ fontWeight: 700, color: 'var(--rose-700)' }}>Saldo pendiente: {cop(saldoActual)}</span>
-              </div>
-            )}
-            <div className="grid grid--form">
-              <Input label="Fecha del abono" type="date" value={formAbono.fecha} onChange={e => setFormAbono(f => ({ ...f, fecha: e.target.value }))} />
-              <Input label="Monto abonado (COP)" type="number" mono step="1000" required placeholder="1700000"
-                value={formAbono.monto} onChange={e => setFormAbono(f => ({ ...f, monto: e.target.value }))} helper="Puede ser parcial o de más." />
-              <Input label="Nota (opcional)" placeholder="Transferencia Nequi…"
-                value={formAbono.nota} onChange={e => setFormAbono(f => ({ ...f, nota: e.target.value }))} />
-              <ComprobanteInput style={{ gridColumn: '1 / -1' }} value={formAbono.comprobante} onChange={file => setFormAbono(f => ({ ...f, comprobante: file }))}
-                helper="Abono local temporal — aún no se envía al backend." />
-            </div>
-            {montoNum > 0 && dTarget && (
-              <div className="callout" style={{ marginTop: '0.75rem' }}>
-                Saldo tras el abono: <strong style={{ color: (saldoActual - montoNum) > 0 ? 'var(--rose-700)' : 'var(--green-700)' }}>{cop(saldoActual - montoNum)}</strong>
-                {saldoActual - montoNum < 0 && <span style={{ color: 'var(--green-700)' }}> (queda a favor)</span>}
-              </div>
-            )}
-            <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: '0.75rem' }}>
-              Los abonos se guardan localmente por ahora (temporal). Se migrarán al backend cuando exista el endpoint de abonos.
-            </p>
-          </Modal>
-        )
-      })()}
     </div>
   )
 }

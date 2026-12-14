@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   ArrowDownCircle, ArrowUpCircle, Boxes, ListTree, Pencil, Plus, RefreshCw, Trash2,
 } from 'lucide-react'
-import { Button, Card, Input, Modal, Select, KpiTile, useToast } from '@/components/ui'
+import { Button, Card, Input, Modal, Pagination, Select, KpiTile, useToast } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
 import { useCanWrite } from '@/hooks/usePermissions'
@@ -30,6 +31,7 @@ export function InventarioProductosApiPage() {
   const [resumen, setResumen] = useState<ResumenInventarioProductos>(RESUMEN_VACIO)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const pagProductos = usePaginado(productos)
 
   const load = useCallback(() => {
     setLoading(true); setError(null)
@@ -132,6 +134,7 @@ export function InventarioProductosApiPage() {
   // ── Modal: kardex de un producto ──────────────────────────
   const [kardexDe, setKardexDe] = useState<Producto | null>(null)
   const [filasKardex, setFilasKardex] = useState<MovimientoProducto[]>([])
+  const pagKardex = usePaginado(filasKardex)
   const [kardexLoading, setKardexLoading] = useState(false)
 
   const abrirKardex = (p: Producto) => {
@@ -191,7 +194,7 @@ export function InventarioProductosApiPage() {
                 </tr>
               </thead>
               <tbody>
-                {productos.map((p) => {
+                {pagProductos.filas.map((p) => {
                   const stockActual = num(p.stock_actual)
                   const costoProm = num(p.costo_promedio)
                   const bajo = stockActual < num(p.stock_minimo)
@@ -231,6 +234,7 @@ export function InventarioProductosApiPage() {
                 </tr>
               </tfoot>
             </table>
+            {pagProductos.mostrar && <Pagination {...pagProductos.props} />}
           </div>
         )}
       </Card>
@@ -291,7 +295,7 @@ export function InventarioProductosApiPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filasKardex.map((f) => (
+                  {pagKardex.filas.map((f) => (
                     <tr key={f.id}>
                       <td style={{ fontSize: 'var(--fs-sm)' }}>{formatDate(f.fecha)}</td>
                       <td>
@@ -308,6 +312,7 @@ export function InventarioProductosApiPage() {
                   ))}
                 </tbody>
               </table>
+              {pagKardex.mostrar && <Pagination {...pagKardex.props} />}
             </div>
           )
         )}

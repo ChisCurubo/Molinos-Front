@@ -1,10 +1,12 @@
+import { useTabParam } from '@/hooks/useTabParam'
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, ChevronDown, ChevronRight, Package, Layers, RefreshCw } from 'lucide-react'
-import { Button, Card, KpiTile } from '@/components/ui'
+import { Button, Card, KpiTile, Pagination } from '@/components/ui'
+import { usePaginado } from '@/hooks/usePaginado'
 import { PageHeader } from '@/components/common/Page'
 import { apiError } from '@/api/client'
-import { formatCOP } from '@/utils/format'
+import { formatCOP, fmtDMYcorto as fmtDMY } from '@/utils/format'
 import {
   materialApi, num,
   type InvCrudoRow, type InvConcentradoRow, type EntradaRow, type InventarioResumen,
@@ -13,16 +15,11 @@ import {
 
 const cop = formatCOP
 
-function fmtDMY(iso: string) {
-  if (!iso) return '—'
-  const [y, m, d] = iso.slice(0, 10).split('-')
-  return `${d}/${m}/${y.slice(2)}`
-}
 const g = (n: number | null, d = 1) => (n != null && n > 0 ? `${n.toFixed(d)} g/t` : '—')
 
 export function InventarioApiPage() {
   const navigate = useNavigate()
-  const [tab, setTab] = useState<'material' | 'concentrado'>('material')
+  const [tab, setTab] = useTabParam<'material' | 'concentrado'>(['material', 'concentrado'])
 
   const [crudo, setCrudo] = useState<InvCrudoRow[]>([])
   const [concentrado, setConcentrado] = useState<InvConcentradoRow[]>([])
@@ -31,6 +28,8 @@ export function InventarioApiPage() {
   const [minasMap, setMinasMap] = useState<Record<number, string[]>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const pagCrudo = usePaginado(crudo)
+  const pagConc = usePaginado(concentrado)
 
   // Fila de concentrado expandida → resumen de inventario del lote (endpoint /inventario/lote/:id).
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
@@ -170,7 +169,7 @@ export function InventarioApiPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {crudo.map(m => {
+                    {pagCrudo.filas.map(m => {
                       const pag = crPagado(m)
                       return (
                         <tr key={m.id_entrada}>
@@ -200,6 +199,7 @@ export function InventarioApiPage() {
                   </tfoot>
                 </table>
               </div>
+              {pagCrudo.mostrar && <Pagination {...pagCrudo.props} />}
               <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
                 <strong>Au real</strong> = tenor del análisis · <strong>Pagado material</strong> = valor pagado por la entrada.
                 El <strong>Ag real</strong> y el <strong>tenor falso</strong> aparecen cuando el backend los incluya en el inventario (el análisis de cabeza hoy es solo Au).
@@ -241,7 +241,7 @@ export function InventarioApiPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {concentrado.map(l => {
+                    {pagConc.filas.map(l => {
                       const disp = num(l.toneladas_disponibles)
                       const pag = l.pagado_material != null ? num(l.pagado_material) : null
                       const minas = kMinas(l)
@@ -304,6 +304,7 @@ export function InventarioApiPage() {
                   </tfoot>
                 </table>
               </div>
+              {pagConc.mostrar && <Pagination {...pagConc.props} />}
               <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
                 <strong>Au/Ag real</strong> = tenor del análisis del lote · <strong>Mina(s)</strong> = orígenes del material que compone el lote.
                 El <strong>pagado del material</strong> aparece cuando el backend lo agregue al inventario de concentrado.

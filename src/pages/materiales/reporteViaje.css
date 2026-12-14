@@ -38,3 +38,9 @@
 .rv-kpis { grid-template-columns: repeat(3, 1fr); }
 @media (max-width: 760px) { .rv-kpis { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 460px) { .rv-kpis { grid-template-columns: 1fr; } }
+.rv-h { margin: 0 0 0.5rem; font-size: var(--fs-sm); font-weight: 800; }
+.rv-acc { border: 1px solid var(--border-default); border-radius: var(--radius-md); min-width: 0; }
+.rv-acc summary { cursor: pointer; padding: 0.75rem 1rem; font-weight: 700; }
+.rv-acc summary:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.rv-acc > div { padding: 0 1rem 1rem; min-width: 0; overflow-x: auto; }
+.rv-skel { display: grid; gap: 0.5rem; } .rv-skel i { height: 3rem; border-radius: var(--radius-md); background: var(--surface-sunken); }

@@ -1,22 +1,25 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
-import { ChevronDown, ChevronUp, Coins, FlaskConical, Pencil, Plus, Trash2 } from 'lucide-react'
-import { Button, Card, Input, Modal, Select, KpiTile, useToast } from '@/components/ui'
+import { Fragment, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Coins, FlaskConical, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Button, Card, Input, Modal, Pagination, Select, KpiTile, useToast } from '@/components/ui'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { MinaSelect, VolquetaSelect, DuenoSelect, TipoMaterialSelect } from '@/components/common/CatalogSelectors'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
 import { AnalisisCabezaModal, EditAnalisisModal } from '@/components/materiales/analisisModals'
 import { useCanWrite } from '@/hooks/usePermissions'
 import { invalidateMaterialCatalog } from '@/hooks/useMaterialCatalogos'
-import { useEntradas, invalidateEntradas, invalidateAnalisisCache } from '@/hooks/useEntradas'
+import { invalidateEntradas, invalidateAnalisisCache } from '@/hooks/useEntradas'
+import { useEntradasPaginadas } from '@/hooks/useEntradasPaginadas'
 import { apiError } from '@/api/client'
-import { formatCOP } from '@/utils/format'
+import { formatCOP, fmtDMY } from '@/utils/format'
 import {
   materialApi, num,
-  type EntradaRow, type EntradaDetalle, type EstadoEntrada, type EstadoPagoFlete, type MetodoCalculo,
+  type EntradaRow, type EntradaDetalle, type EntradasOrden, type EstadoEntrada, type EstadoPagoFlete, type MetodoCalculo,
   type GastosOperativosPayload,
 } from '@/api/material'
 
 const cop = formatCOP
+const POR_PAGINA = 20
 const today = () => new Date().toISOString().slice(0, 10)
 
 const GROUP_TH: CSSProperties = {
@@ -48,11 +51,6 @@ const FLETE_BADGE: Record<EstadoPagoFlete, { label: string; cls: string }> = {
 const ESTADOS: (EstadoEntrada | 'todos')[] = ['todos', 'pendiente', 'en_proceso', 'incluida_viaje', 'pagada', 'cancelada']
 const ESTADO_LABEL: Record<string, string> = { todos: 'Todos', pendiente: 'Pendiente', en_proceso: 'En proceso', incluida_viaje: 'En viaje', pagada: 'Pagada', cancelada: 'Cancelada' }
 
-function fmtDMY(iso: string) {
-  if (!iso) return '—'
-  const [y, m, d] = iso.slice(0, 10).split('-')
-  return `${d}/${m}/${y}`
-}
 // Humedad derivada de la lista (peso seco / húmedo) sin pedir el detalle.
 function humedadPct(r: EntradaRow): number | null {
   const humedo = num(r.peso_llegada_planta)
@@ -485,8 +483,8 @@ function DetalleRow({ id, canWrite, cols, nonce, onAddAnalisis, onEditAnalisis, 
                           <td style={{ padding: '3px 6px', textAlign: 'right' }} className="mono">{a.tenor_falso != null ? num(a.tenor_falso).toFixed(2) : '—'}</td>
                           <td style={{ padding: '3px 6px', textAlign: 'right' }} className="mono">{a.au_gramos_totales != null ? num(a.au_gramos_totales).toFixed(1) : '—'}</td>
                           {canWrite && <td style={{ whiteSpace: 'nowrap' }}>
-                            <Button variant="ghost" size="sm" icon={<Pencil size={12} />} onClick={() => onEditAnalisis(a.id)} />
-                            <Button variant="ghost" size="sm" icon={<Trash2 size={12} />} onClick={() => onRequestDeleteAnalisis(a.id)} />
+                            <Button aria-label="Editar" variant="ghost" size="sm" icon={<Pencil size={12} />} onClick={() => onEditAnalisis(a.id)} />
+                            <Button aria-label="Eliminar" variant="ghost" size="sm" icon={<Trash2 size={12} />} onClick={() => onRequestDeleteAnalisis(a.id)} />
                           </td>}
                         </tr>
                       )
@@ -552,15 +550,59 @@ export function EntradasApiPage() {
   const canWrite = useCanWrite('materiales')
   const toast = useToast()
 
-  // Lista de entradas desde la caché compartida (se reutiliza entre pantallas).
-  const { data: all, loading, error, reload } = useEntradas()
+  // Filtros, orden y página viven en la URL (F5 / volver atrás conservan la vista) y se aplican en el backend.
+  const [params, setParams] = useSearchParams()
+  const pagina = Math.max(1, Number(params.get('pagina')) || 1)
+  const q = params.get('q') ?? ''
+  const estadoF = (params.get('estado') ?? 'todos') as EstadoEntrada | 'todos'
+  const fechaDesde = params.get('desde') ?? ''
+  const fechaHasta = params.get('hasta') ?? ''
+  const orden = params.get('orden') ?? '-fecha_llegada'
 
-  // Filtros (todos en el front sobre la data cargada)
-  const [busqueda, setBusqueda] = useState('')
-  const [mineroF, setMineroF] = useState('todos')
-  const [estadoF, setEstadoF] = useState<EstadoEntrada | 'todos'>('todos')
-  const [fechaDesde, setFechaDesde] = useState('')
-  const [fechaHasta, setFechaHasta] = useState('')
+  // Cambiar un filtro u orden vuelve a la página 1; `pagina` solo se cambia a sí misma.
+  const setParam = useCallback((cambios: Record<string, string | null>, conservarPagina = false) => {
+    setParams(prev => {
+      const n = new URLSearchParams(prev)
+      if (!conservarPagina) n.delete('pagina')
+      for (const [k, v] of Object.entries(cambios)) { if (v) n.set(k, v); else n.delete(k) }
+      return n
+    }, { replace: true })
+  }, [setParams])
+
+  // Buscador con debounce de ~300 ms: el input es local, la URL/consulta se actualiza al pausar.
+  const [busqueda, setBusqueda] = useState(q)
+  useEffect(() => {
+    if (busqueda === q) return
+    const t = setTimeout(() => setParam({ q: busqueda.trim() || null }), 300)
+    return () => clearTimeout(t)
+  }, [busqueda, q, setParam])
+
+  const { filas, meta, cargando: loading, error, recargar: reload } = useEntradasPaginadas({
+    pagina, por_pagina: POR_PAGINA, q, orden,
+    estado: estadoF === 'todos' ? undefined : estadoF,
+    fechaDesde: fechaDesde || undefined, fechaHasta: fechaHasta || undefined,
+  })
+  const total = meta?.total ?? 0
+
+  // Si tras borrar/filtrar la página quedó fuera de rango, retrocede a la última que exista.
+  useEffect(() => {
+    if (!loading && meta && meta.paginas > 0 && pagina > meta.paginas) setParam({ pagina: String(meta.paginas) }, true)
+  }, [loading, meta, pagina, setParam])
+
+  // Asc -> desc -> sin orden (vuelve al default del backend).
+  const ordenarPor = (campo: EntradasOrden) => setParam({ orden: orden === campo ? `-${campo}` : orden === `-${campo}` ? null : campo })
+  const th = (campo: EntradasOrden, label: ReactNode, right?: boolean) => {
+    const activo = orden === campo ? 'ascending' : orden === `-${campo}` ? 'descending' : 'none'
+    return (
+      <th aria-sort={activo} style={right ? { textAlign: 'right' } : undefined}>
+        <button type="button" className="th-sort" onClick={() => ordenarPor(campo)} title="Ordenar">
+          {label}
+          {activo === 'ascending' && <ArrowUp size={12} aria-hidden="true" />}
+          {activo === 'descending' && <ArrowDown size={12} aria-hidden="true" />}
+        </button>
+      </th>
+    )
+  }
 
   const [expanded, setExpanded] = useState<number | null>(null)
   const [llegadaOpen, setLlegadaOpen] = useState(false)
@@ -573,32 +615,18 @@ export function EntradasApiPage() {
   const [del, setDel] = useState<{ kind: 'entrada' | 'analisis'; id: number; label: string } | null>(null)
   const [deleting, setDeleting] = useState(false)
 
-  const minas = useMemo(() => [...new Set(all.map(m => m.mina).filter(Boolean) as string[])].sort(), [all])
+  // Totales de lo visible (la página actual); `total` del encabezado sí es el del filtro completo.
+  const totalHumedo = filas.reduce((t, m) => t + num(m.peso_llegada_planta), 0)
+  const totalSeco = filas.reduce((t, m) => t + num(m.total_material_seco), 0)
+  const sinAnalisis = filas.filter(m => !num(m.tiene_analisis_cabeza)).length
+  const pendientesPago = filas.filter(m => m.estado_pago_flete === 'pendiente').length
 
-  const filtrados = useMemo(() => all.filter(m => {
-    if (estadoF !== 'todos' && m.estado !== estadoF) return false
-    if (mineroF !== 'todos' && m.mina !== mineroF) return false
-    const f = m.fecha_llegada?.slice(0, 10) ?? ''
-    if (fechaDesde && f < fechaDesde) return false
-    if (fechaHasta && f > fechaHasta) return false
-    if (busqueda) {
-      const q = busqueda.toUpperCase()
-      if (!(m.mina ?? '').toUpperCase().includes(q) && !String(m.numero_volqueta).includes(q) && !(m.placa ?? '').toUpperCase().includes(q)) return false
-    }
-    return true
-  }), [all, estadoF, mineroF, fechaDesde, fechaHasta, busqueda])
-
-  const totalHumedo = filtrados.reduce((s, m) => s + num(m.peso_llegada_planta), 0)
-  const totalSeco = filtrados.reduce((s, m) => s + num(m.total_material_seco), 0)
-  const sinAnalisis = filtrados.filter(m => !num(m.tiene_analisis_cabeza)).length
-  const pendientesPago = filtrados.filter(m => m.estado_pago_flete === 'pendiente').length
-
-  const refresh = () => { invalidateAnalisisCache(); invalidateEntradas(); reload(); setDetailNonce(n => n + 1) }
+  const refresh = () => { invalidateAnalisisCache(); invalidateEntradas(); setDetailNonce(n => n + 1) }
 
   // Pide borrar una entrada (desde el modal de edición): cierra edición y abre confirmación.
   const requestDeleteEntrada = () => {
     if (editId == null) return
-    const numero = all.find(m => m.id === editId)?.numero_volqueta
+    const numero = filas.find(m => m.id === editId)?.numero_volqueta
     setLlegadaOpen(false)
     setDel({ kind: 'entrada', id: editId, label: `la entrada N° ${numero ?? editId}` })
   }
@@ -624,31 +652,27 @@ export function EntradasApiPage() {
     <div className="page">
       <PageHeader
         title="Entradas de material"
-        subtitle={`${filtrados.length} registros · ${totalHumedo.toFixed(3)} t húmedo · ${totalSeco.toFixed(4)} t seco`}
+        subtitle={`${total} registros`}
         actions={canWrite && <Button icon={<Plus size={18} />} onClick={() => { setEditId(null); setLlegadaOpen(true) }}>Registrar llegada</Button>}
       />
       {!canWrite && <ReadOnlyBanner />}
 
       <div className="grid grid--kpi" style={{ marginBottom: '1.25rem' }}>
-        <KpiTile label="Registros" value={filtrados.length} accent="brown" />
-        <KpiTile label="Peso húmedo (t)" value={totalHumedo.toFixed(3)} accent="green" />
-        <KpiTile label="Peso seco (t)" value={totalSeco.toFixed(4)} accent="emerald" />
-        <KpiTile label="Sin análisis" value={sinAnalisis} accent="rose" />
-        <KpiTile label="Flete pendiente" value={pendientesPago} accent="amber" />
+        <KpiTile label="Registros" value={total} accent="brown" />
+        <KpiTile label="Húmedo en página (t)" value={totalHumedo.toFixed(3)} accent="green" />
+        <KpiTile label="Seco en página (t)" value={totalSeco.toFixed(4)} accent="emerald" />
+        <KpiTile label="Sin análisis en página" value={sinAnalisis} accent="rose" />
+        <KpiTile label="Flete pendiente en página" value={pendientesPago} accent="amber" />
       </div>
 
-      <Card title={`Materiales (${filtrados.length})`}>
+      <Card title={`Materiales (${total})`}>
         <div className="toolbar" style={{ marginBottom: '1rem', gap: '0.75rem', flexWrap: 'wrap', display: 'flex', alignItems: 'center' }}>
-          <input className="field__input" placeholder="Buscar por mina, N.° volqueta o placa…" value={busqueda} onChange={e => setBusqueda(e.target.value)} style={{ maxWidth: '16rem' }} />
-          <select className="field__select" style={{ maxWidth: '11rem' }} value={mineroF} onChange={e => setMineroF(e.target.value)}>
-            <option value="todos">Todas las minas</option>
-            {minas.map(m => <option key={m} value={m}>{m}</option>)}
-          </select>
+          <input className="field__input" aria-label="Buscar" placeholder="Buscar por N.° volqueta, mina, minero, placa o dueño…" value={busqueda} onChange={e => setBusqueda(e.target.value)} style={{ maxWidth: '22rem' }} />
           <div className="segment">
-            {ESTADOS.map(e => <button key={e} className={`segment__btn ${estadoF === e ? 'segment__btn--active' : ''}`} onClick={() => setEstadoF(e)}>{ESTADO_LABEL[e]}</button>)}
+            {ESTADOS.map(e => <button key={e} className={`segment__btn ${estadoF === e ? 'segment__btn--active' : ''}`} onClick={() => setParam({ estado: e === 'todos' ? null : e })}>{ESTADO_LABEL[e]}</button>)}
           </div>
-          <input className="field__input" type="date" value={fechaDesde} onChange={e => setFechaDesde(e.target.value)} style={{ maxWidth: '9rem' }} />
-          <input className="field__input" type="date" value={fechaHasta} onChange={e => setFechaHasta(e.target.value)} style={{ maxWidth: '9rem' }} />
+          <input className="field__input" type="date" aria-label="Desde" value={fechaDesde} onChange={e => setParam({ desde: e.target.value || null })} style={{ maxWidth: '9rem' }} />
+          <input className="field__input" type="date" aria-label="Hasta" value={fechaHasta} onChange={e => setParam({ hasta: e.target.value || null })} style={{ maxWidth: '9rem' }} />
         </div>
 
         <div className="table-wrap">
@@ -664,22 +688,22 @@ export function EntradasApiPage() {
               </tr>
               <tr>
                 <th style={{ width: '1.5rem' }}></th>
-                <th>Mina / Minero</th>
-                <th>Fecha · N.° Vol</th>
-                <th style={{ textAlign: 'right' }}>Húmedo (t)</th>
+                {th('mina', 'Mina / Minero')}
+                {th('fecha_llegada', 'Fecha · N.° Vol')}
+                {th('peso_llegada_planta', 'Húmedo (t)', true)}
                 <th style={{ textAlign: 'right' }}>Seco (t)</th>
                 <th style={{ textAlign: 'right' }}>Humedad</th>
-                <th style={{ textAlign: 'right' }}>Tenor Au</th>
-                <th style={{ textAlign: 'right' }}>Valor mat.</th>
-                <th>Estado</th>
+                {th('tenor', 'Tenor Au', true)}
+                {th('precio_total', 'Valor mat.', true)}
+                {th('estado', 'Estado')}
                 {canWrite && <th></th>}
               </tr>
             </thead>
             <tbody>
               {loading ? <tr><td colSpan={cols} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>Cargando…</td></tr>
               : error ? <tr><td colSpan={cols} style={{ textAlign: 'center', padding: '2rem', color: 'var(--rose-600)' }}>{error} · <button onClick={reload} style={{ background: 'none', border: 'none', color: 'var(--amber-700)', textDecoration: 'underline', cursor: 'pointer' }}>Reintentar</button></td></tr>
-              : filtrados.length === 0 ? <tr><td colSpan={cols} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Sin registros</td></tr>
-              : filtrados.map(m => {
+              : filas.length === 0 ? <tr><td colSpan={cols} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Sin registros</td></tr>
+              : filas.map(m => {
                 const isExp = expanded === m.id
                 const seco = num(m.total_material_seco)
                 const hum = humedadPct(m)
@@ -735,7 +759,7 @@ export function EntradasApiPage() {
             </tbody>
             <tfoot>
               <tr style={{ fontWeight: 700 }}>
-                <td colSpan={3}>Total ({filtrados.length})</td>
+                <td colSpan={3}>En esta página ({filas.length})</td>
                 <td style={{ textAlign: 'right' }} className="mono">{totalHumedo.toFixed(3)}</td>
                 <td style={{ textAlign: 'right' }} className="mono">{totalSeco.toFixed(4)}</td>
                 <td colSpan={canWrite ? 5 : 4} />
@@ -743,6 +767,7 @@ export function EntradasApiPage() {
             </tfoot>
           </table>
         </div>
+        {meta && <Pagination pagina={meta.pagina} paginas={meta.paginas} total={meta.total} porPagina={meta.por_pagina} onChange={n => setParam({ pagina: String(n) }, true)} />}
       </Card>
 
       <LlegadaModal open={llegadaOpen} editId={editId} onClose={() => setLlegadaOpen(false)} onSaved={refresh} onRequestDelete={requestDeleteEntrada} />

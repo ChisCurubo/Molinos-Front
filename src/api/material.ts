@@ -7,7 +7,7 @@
 //    para convertirlos antes de calcular/formatear.
 // ════════════════════════════════════════════════════════════════════════════
 
-import { apiFetch, apiPost, apiPut, apiPatch, apiDelete } from './client'
+import { apiFetch, apiFetchPaginado, apiPost, apiPut, apiPatch, apiDelete } from './client'
 
 /** Convierte decimales-string de MySQL (`"120.0000"`) a number. */
 export function num(v: unknown): number {
@@ -503,8 +503,24 @@ export interface EntradasQuery {
   fechaDesde?: string
   fechaHasta?: string
   estado?: EstadoEntrada
+  /** @deprecated modo legado (trae todo de una vez). Para listados usa `getEntradasPagina`. */
   limit?: number
+  /** @deprecated modo legado; el backend lo ignora si se manda `pagina`/`por_pagina`. */
   offset?: number
+}
+
+/** Columnas por las que el backend permite ordenar (`orden=campo` asc, `orden=-campo` desc). */
+export type EntradasOrden = 'fecha_llegada' | 'numero_volqueta' | 'mina' | 'minero' | 'peso_llegada_planta' | 'tenor' | 'precio_total' | 'estado'
+
+export interface EntradasPaginaQuery {
+  pagina?: number
+  por_pagina?: number
+  q?: string
+  estado?: EstadoEntrada
+  fechaDesde?: string
+  fechaHasta?: string
+  /** `campo` o `-campo`. Default del backend: `-fecha_llegada`. */
+  orden?: string
 }
 
 /** Fila de la tabla principal de entradas (más nuevo → más viejo). */
@@ -546,6 +562,28 @@ export interface AnalisisResumen {
   au_concentrado: Dec | null
   estado_pago: string
   created_at: string
+}
+
+/** Fila de `GET /material/analisis` sin id_entrada (confirmada contra el backend): cabeza y concentrado en una sola lista. */
+export interface AnalisisListado {
+  id: number
+  fecha: string
+  tipo_analisis: string
+  numero_analisis: string
+  id_entrada: number | null
+  id_material_concentrado: number | null
+  id_minero: number | null
+  minero: string | null
+  id_mina: number | null
+  mina: string | null
+  porcentaje_humedad: Dec
+  toneladas_secas: Dec | null
+  au_concentrado: Dec | null
+  au_gr_x_ton: Dec | null
+  au_falso: Dec | null
+  ag_gr_x_ton: Dec | null
+  valor_analisis: Dec | null
+  estado_pago: string
 }
 
 export interface EntradaDetalleResumen {
@@ -764,7 +802,7 @@ export interface AguaReporteResumen {
   acpm: Dec
   neto_mes: Dec
   saldo_inicio: Dec // arrastre de netos de meses anteriores
-  abonado: Dec      // 0 por ahora (sin abonos)
+  abonado: Dec      // abonos reales (Abonos_CxP) aplicados al período
   saldo_fin: Dec    // saldo_inicio + neto_mes - abonado
 }
 
@@ -1374,6 +1412,12 @@ export const materialApi = {
       limit: query?.limit,
       offset: query?.offset,
     })}`),
+  /** Una página de entradas (filtros y orden en el servidor). Devuelve filas + `meta.total`. */
+  getEntradasPagina: (q: EntradasPaginaQuery) =>
+    apiFetchPaginado<EntradaRow>(`/material/entradas${qs({
+      pagina: q.pagina, por_pagina: q.por_pagina ?? 20, q: q.q || undefined, estado: q.estado,
+      fechaDesde: q.fechaDesde, fechaHasta: q.fechaHasta, orden: q.orden,
+    })}`),
   getEntrada: (id: number) => apiFetch<EntradaDetalle>(`/material/entradas/${id}`),
   updateEntrada: (id: number, body: EntradaUpdatePayload) => apiPut<EntradaDetalle>(`/material/entradas/${id}`, body),
   deleteEntrada: (id: number) => apiDelete<{ deleted: boolean }>(`/material/entradas/${id}`),
@@ -1409,6 +1453,11 @@ export const materialApi = {
   createAnalisisCabeza: (body: AnalisisCabezaPayload) => apiPost<CreatedResponse>('/material/analisis/cabeza', body),
   getAnalisisPorEntrada: (idEntrada: number) => apiFetch<AnalisisResumen[]>(`/material/analisis/entrada/${idEntrada}`),
   getAnalisisCabeza: (idEntrada: number) => apiFetch<AnalisisDetalle>(`/material/analisis/entrada/${idEntrada}/cabeza`),
+  /** Listado general de análisis de cabeza (sin id_entrada), paginado en el servidor. */
+  getAnalisisPagina: (q: { pagina: number; por_pagina?: number; q?: string; totales?: string }) =>
+    apiFetchPaginado<AnalisisListado>(`/material/analisis${qs({
+      pagina: q.pagina, por_pagina: q.por_pagina ?? 20, q: q.q || undefined, totales: q.totales,
+    })}`),
   getAnalisis: (id: number) => apiFetch<AnalisisDetalle>(`/material/analisis/${id}`),
   updateAnalisis: (id: number, body: AnalisisUpdatePayload) => apiPut<CreatedResponse>(`/material/analisis/${id}`, body),
   deleteAnalisis: (id: number) => apiDelete<{ message?: string }>(`/material/analisis/${id}`),
@@ -1445,6 +1494,10 @@ export const materialApi = {
       codigo: q?.codigo, estado: q?.estado, desde: q?.desde, hasta: q?.hasta,
       limit: q?.limit ?? 1000, offset: q?.offset,
     })}`),
+  getConcentradoPagina: (q: { pagina: number; por_pagina?: number; q?: string }) =>
+    apiFetchPaginado<LoteConcentradoRow>(`/material/concentrado${qs({
+      pagina: q.pagina, por_pagina: q.por_pagina ?? 20, q: q.q || undefined,
+    })}`),
   getConcentrado: (id: number) => apiFetch<LoteConcentradoDetalle>(`/material/concentrado/${id}`),
   getConcentradoProcesamiento: (q?: ProcesamientoQuery) =>
     apiFetch<ProcesamientoMaterialRow[]>(`/material/concentrado/procesamiento${qs({
@@ -1480,6 +1533,12 @@ export const materialApi = {
       desde: q?.desde, hasta: q?.hasta, numero_viaje: q?.numero_viaje,
       id_lote: q?.id_lote, codigo_lote: q?.codigo_lote,
       limit: q?.limit ?? 1000, offset: q?.offset,
+    })}`),
+  /** Una página de viajes (filtros en el servidor). */
+  getViajesMaterialPagina: (q: ViajesMaterialQuery & { pagina: number; por_pagina?: number }) =>
+    apiFetchPaginado<ViajeMaterial>(`/material/viajes${qs({
+      pagina: q.pagina, por_pagina: q.por_pagina ?? 20,
+      desde: q.desde, hasta: q.hasta, numero_viaje: q.numero_viaje || undefined, codigo_lote: q.codigo_lote || undefined,
     })}`),
   getViajeMaterial: (id: number) => apiFetch<ViajeMaterial>(`/material/viajes/${id}`),
   getViajesMaterialResumen: (q?: { desde?: string; hasta?: string }) =>

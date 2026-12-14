@@ -1,14 +1,17 @@
+import { useTabParam } from '@/hooks/useTabParam'
+import { useSoloUna } from '@/hooks/useSoloUna'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
-import { Button, Card, Input, Select, Modal, KpiTile, useToast } from '@/components/ui'
+import { Button, Card, Input, Select, Modal, KpiTile, Pagination, useToast, useConfirm } from '@/components/ui'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { DuenoSelect, ZonaSelect } from '@/components/common/CatalogSelectors'
 import { ConfirmDeleteModal } from '@/components/common/ConfirmDeleteModal'
+import { usePaginado } from '@/hooks/usePaginado'
 import { useCanWrite } from '@/hooks/usePermissions'
 import { useDuenos, invalidateMaterialCatalog } from '@/hooks/useMaterialCatalogos'
 import { useEntradas, invalidateEntradas } from '@/hooks/useEntradas'
 import { apiError } from '@/api/client'
-import { formatCOP } from '@/utils/format'
+import { formatCOP, fmtDMY } from '@/utils/format'
 import { materialApi, num, type Volqueta, type TarifaZona, type EstadoEntrada, type EstadoPagoFlete, type EntradaRow } from '@/api/material'
 import { LlegadaModal } from './EntradasApiPage'
 import { PagoFleteTab } from './PagoFleteApiPage'
@@ -22,11 +25,6 @@ const CODE_MSG: Record<string, string> = {
   ENTRADA_NO_ELIMINABLE: 'Esta entrada no se puede borrar en su estado actual.',
 }
 
-function fmtDMY(iso: string) {
-  if (!iso) return '—'
-  const [y, m, d] = iso.slice(0, 10).split('-')
-  return `${d}/${m}/${y}`
-}
 
 // Estados de tabla reutilizables (loading / error / vacío).
 function TableState({ loading, error, empty, cols, onRetry }: {
@@ -73,11 +71,13 @@ function DuenosTab({ canWrite }: { canWrite: boolean }) {
       setModal(null); reload()
     } catch (e) { toast.error(apiError(e).message) } finally { setSaving(false) }
   }
-  const del = async (id: number, nombre: string) => {
-    if (!confirm(`¿Eliminar el dueño "${nombre}"?`)) return
+  const confirmar = useConfirm()
+  const soloUna = useSoloUna()
+  const del = soloUna(async (id: number, nombre: string) => {
+    if (!(await confirmar(`¿Eliminar el dueño "${nombre}"?`))) return
     try { await materialApi.deleteDueno(id); toast.success('Dueño eliminado'); reload() }
     catch (e) { const { code, message } = apiError(e); toast.error(code ? (CODE_MSG[code] ?? message) : message) }
-  }
+  })
 
   return (
     <>
@@ -96,7 +96,7 @@ function DuenosTab({ canWrite }: { canWrite: boolean }) {
                   <td className="mono" style={{ fontSize: 'var(--fs-sm)' }}>{d.telefono ?? '—'}</td>
                   <td>{num(d.nequi) ? 'Sí' : '—'}</td>
                   <td><span className={`badge badge--${d.estado === 'activo' ? 'success' : 'neutral'}`}>{d.estado}</span></td>
-                  {canWrite && <td><div className="row" style={{ gap: 4 }}><Button variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(d.id)} /><Button variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => del(d.id, d.nombre)} /></div></td>}
+                  {canWrite && <td><div className="row" style={{ gap: 4 }}><Button aria-label={`Editar ${d.nombre}`} variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(d.id)} /><Button aria-label={`Eliminar ${d.nombre}`} variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => del(d.id, d.nombre)} /></div></td>}
                 </tr>
               ))}
             </tbody>
@@ -179,11 +179,13 @@ function VolquetasTab({ canWrite }: { canWrite: boolean }) {
       setModal(null); invalidateMaterialCatalog('volquetas'); load()
     } catch (e) { toast.error(apiError(e).message) } finally { setSaving(false) }
   }
-  const del = async (id: number, placa: string) => {
-    if (!confirm(`¿Eliminar la volqueta ${placa}?`)) return
+  const confirmar = useConfirm()
+  const soloUna = useSoloUna()
+  const del = soloUna(async (id: number, placa: string) => {
+    if (!(await confirmar(`¿Eliminar la volqueta ${placa}?`))) return
     try { await materialApi.deleteVolqueta(id); toast.success('Volqueta eliminada'); invalidateMaterialCatalog('volquetas'); load() }
     catch (e) { const { code, message } = apiError(e); toast.error(code ? (CODE_MSG[code] ?? message) : message) }
-  }
+  })
 
   return (
     <>
@@ -206,7 +208,7 @@ function VolquetasTab({ canWrite }: { canWrite: boolean }) {
                   <td>{v.tipo_vehiculo ?? '—'}</td>
                   <td style={{ textAlign: 'right' }} className="mono">{v.capacidad_ton != null ? num(v.capacidad_ton) : '—'}</td>
                   <td><span className={`badge badge--${num(v.activo) ? 'success' : 'neutral'}`}>{num(v.activo) ? 'Activa' : 'Inactiva'}</span></td>
-                  {canWrite && <td><div className="row" style={{ gap: 4 }}><Button variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(v.id)} /><Button variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => del(v.id, v.placa)} /></div></td>}
+                  {canWrite && <td><div className="row" style={{ gap: 4 }}><Button aria-label="Editar" variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(v.id)} /><Button aria-label="Eliminar" variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => del(v.id, v.placa)} /></div></td>}
                 </tr>
               ))}
             </tbody>
@@ -311,7 +313,7 @@ function TarifasFleteTab({ canWrite }: { canWrite: boolean }) {
                   <td>{t.vigente_desde ? fmtDMY(t.vigente_desde) : '—'}</td>
                   <td>{t.vigente_hasta ? fmtDMY(t.vigente_hasta) : <em style={{ color: 'var(--text-faint)' }}>vigente</em>}</td>
                   <td><span className={`badge badge--${num(t.activo) ? 'success' : 'neutral'}`}>{num(t.activo) ? 'Activa' : 'Cerrada'}</span></td>
-                  {canWrite && <td><div className="row" style={{ gap: 4 }}><Button variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(t.id)} /><Button variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => setDel({ id: t.id, label: `la tarifa de ${t.zona ?? 'la zona'}` })} /></div></td>}
+                  {canWrite && <td><div className="row" style={{ gap: 4 }}><Button aria-label="Editar" variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(t.id)} /><Button aria-label="Eliminar" variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => setDel({ id: t.id, label: `la tarifa de ${t.zona ?? 'la zona'}` })} /></div></td>}
                 </tr>
               ))}
             </tbody>
@@ -397,6 +399,7 @@ function LlegadasTab({ canWrite }: { canWrite: boolean }) {
     return true
   }), [all, estadoF, duenoF, fechaDesde, fechaHasta, busqueda])
 
+  const pag = usePaginado(filtrados, 25)
   const totalTon = filtrados.reduce((s, m) => s + num(m.peso_llegada_planta), 0)
   const totalAcpm = filtrados.reduce((s, m) => s + num(m.acpm_adelantado), 0)
   const totalFlete = filtrados.reduce((s, m) => s + num(m.flete), 0)
@@ -462,7 +465,7 @@ function LlegadasTab({ canWrite }: { canWrite: boolean }) {
             </thead>
             <tbody>
               <TableState loading={loading} error={error} empty={filtrados.length === 0} cols={cols} onRetry={reload} />
-              {!loading && !error && filtrados.map(m => {
+              {!loading && !error && pag.filas.map(m => {
                 const acpm = num(m.acpm_adelantado)
                 const flete = num(m.flete)
                 const fb = FLETE_BADGE[m.estado_pago_flete] ?? { label: m.estado_pago_flete, cls: 'neutral' }
@@ -500,6 +503,7 @@ function LlegadasTab({ canWrite }: { canWrite: boolean }) {
             </tfoot>
           </table>
         </div>
+        {pag.mostrar && <Pagination {...pag.props} />}
       </Card>
 
       <LlegadaModal open={llegadaOpen} editId={editId} onClose={() => setLlegadaOpen(false)} onSaved={refresh} onRequestDelete={requestDelete} simple />
@@ -530,7 +534,7 @@ const TABS: { key: Tab; label: string }[] = [
 
 export function VolquetasApiPage() {
   const canWrite = useCanWrite('materiales')
-  const [tab, setTab] = useState<Tab>('llegadas')
+  const [tab, setTab] = useTabParam<Tab>(['llegadas', 'volquetas', 'duenos', 'minas', 'tarifas', 'pago-flete'])
 
   return (
     <div className="page">

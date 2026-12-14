@@ -1,11 +1,14 @@
+import { useTabParam } from '@/hooks/useTabParam'
+import { useSoloUna } from '@/hooks/useSoloUna'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pencil, Plus, Trash2, Coins, RefreshCw, ChevronDown, ChevronRight } from 'lucide-react'
-import { Button, Card, Input, Select, Modal, useToast } from '@/components/ui'
+import { Button, Card, Input, Select, Modal, useToast, useConfirm } from '@/components/ui'
 import { PageHeader, ReadOnlyBanner } from '@/components/common/Page'
 import { MineroSelect, ZonaSelect } from '@/components/common/CatalogSelectors'
+import { useAuth } from '@/context/AuthContext'
 import { useCanWrite } from '@/hooks/usePermissions'
 import { apiError } from '@/api/client'
-import { formatCOP, todayISO } from '@/utils/format'
+import { formatCOP, todayISO, fmtDMY } from '@/utils/format'
 import { materialApi, num, type MetodoCalculo, type PrecioMaterial, type TarifaProceso } from '@/api/material'
 import { useZonas, useMineros, useMinas } from '@/hooks/useMaterialCatalogos'
 
@@ -105,15 +108,17 @@ function ZonasTab({ canWrite }: { canWrite: boolean }) {
     } catch (e) { toast.error(apiError(e).message) } finally { setSaving(false) }
   }
 
-  const del = async (id: number, nombre: string) => {
-    if (!confirm(`¿Eliminar la zona "${nombre}"?`)) return
+  const confirmar = useConfirm()
+  const soloUna = useSoloUna()
+  const del = soloUna(async (id: number, nombre: string) => {
+    if (!(await confirmar(`¿Eliminar la zona "${nombre}"?`))) return
     try {
       await materialApi.deleteZona(id); toast.success('Zona eliminada'); reload()
     } catch (e) {
       const { code, message } = apiError(e)
       toast.error(code ? (CODE_MSG[code] ?? message) : message)
     }
-  }
+  })
 
   return (
     <>
@@ -133,8 +138,8 @@ function ZonasTab({ canWrite }: { canWrite: boolean }) {
                     {canWrite && (
                       <td><div className="row" style={{ gap: 4 }}>
                         <Button variant="secondary" size="sm" icon={<Coins size={14} />} title="Cambiar tarifa de flete" onClick={() => { setTarifaVal(t > 0 ? String(t) : ''); setTarifaModal(z.id) }} />
-                        <Button variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(z.id)} />
-                        <Button variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => del(z.id, z.nombre)} />
+                        <Button aria-label={`Editar ${z.nombre}`} variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(z.id)} />
+                        <Button aria-label={`Eliminar ${z.nombre}`} variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => del(z.id, z.nombre)} />
                       </div></td>
                     )}
                   </tr>
@@ -206,11 +211,13 @@ function MinerosTab({ canWrite }: { canWrite: boolean }) {
       setModal(null); reload()
     } catch (e) { toast.error(apiError(e).message) } finally { setSaving(false) }
   }
-  const del = async (id: number, nombre: string) => {
-    if (!confirm(`¿Eliminar el minero "${nombre}"?`)) return
+  const confirmar = useConfirm()
+  const soloUna = useSoloUna()
+  const del = soloUna(async (id: number, nombre: string) => {
+    if (!(await confirmar(`¿Eliminar el minero "${nombre}"?`))) return
     try { await materialApi.deleteMinero(id); toast.success('Minero eliminado'); reload() }
     catch (e) { const { code, message } = apiError(e); toast.error(code ? (CODE_MSG[code] ?? message) : message) }
-  }
+  })
 
   return (
     <>
@@ -227,7 +234,7 @@ function MinerosTab({ canWrite }: { canWrite: boolean }) {
                   <td>{m.alias ?? <em style={{ color: 'var(--text-faint)' }}>—</em>}</td>
                   <td>{m.metodo_calculo === 'por_tonelada' ? 'Por tonelada' : 'Por gramo'}</td>
                   <td><span className={`badge badge--${m.estado === 'activo' ? 'success' : 'neutral'}`}>{m.estado}</span></td>
-                  {canWrite && <td><div className="row" style={{ gap: 4 }}><Button variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(m.id)} /><Button variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => del(m.id, m.nombre)} /></div></td>}
+                  {canWrite && <td><div className="row" style={{ gap: 4 }}><Button aria-label={`Editar ${m.nombre}`} variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(m.id)} /><Button aria-label={`Eliminar ${m.nombre}`} variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => del(m.id, m.nombre)} /></div></td>}
                 </tr>
               ))}
             </tbody>
@@ -290,11 +297,13 @@ export function MinasTab({ canWrite }: { canWrite: boolean }) {
       setModal(null); reload()
     } catch (e) { toast.error(apiError(e).message) } finally { setSaving(false) }
   }
-  const del = async (id: number, nombre: string) => {
-    if (!confirm(`¿Eliminar la mina "${nombre}"?`)) return
+  const confirmar = useConfirm()
+  const soloUna = useSoloUna()
+  const del = soloUna(async (id: number, nombre: string) => {
+    if (!(await confirmar(`¿Eliminar la mina "${nombre}"?`))) return
     try { await materialApi.deleteMina(id); toast.success('Mina eliminada'); reload() }
     catch (e) { const { code, message } = apiError(e); toast.error(code ? (CODE_MSG[code] ?? message) : message) }
-  }
+  })
 
   return (
     <>
@@ -312,7 +321,7 @@ export function MinasTab({ canWrite }: { canWrite: boolean }) {
                   <td>{m.zona ?? <em style={{ color: 'var(--text-faint)' }}>—</em>}</td>
                   <td>{m.ubicacion ?? <em style={{ color: 'var(--text-faint)' }}>—</em>}</td>
                   <td><span className={`badge badge--${m.estado === 'activa' ? 'success' : 'neutral'}`}>{m.estado}</span></td>
-                  {canWrite && <td><div className="row" style={{ gap: 4 }}><Button variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(m.id)} /><Button variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => del(m.id, m.nombre)} /></div></td>}
+                  {canWrite && <td><div className="row" style={{ gap: 4 }}><Button aria-label={`Editar ${m.nombre}`} variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(m.id)} /><Button aria-label={`Eliminar ${m.nombre}`} variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => del(m.id, m.nombre)} /></div></td>}
                 </tr>
               ))}
             </tbody>
@@ -337,11 +346,6 @@ export function MinasTab({ canWrite }: { canWrite: boolean }) {
 // ════════════════════════════════════════════════════════════════════════════
 // PRECIOS DE MATERIAL (Precio_Material) — tabla referencial (no afecta cálculos)
 // ════════════════════════════════════════════════════════════════════════════
-function fmtDMY(iso: string | null) {
-  if (!iso) return '—'
-  const [y, m, d] = iso.slice(0, 10).split('-')
-  return `${d}/${m}/${y}`
-}
 
 function PreciosMaterialTab({ canWrite }: { canWrite: boolean }) {
   const toast = useToast()
@@ -404,11 +408,13 @@ function PreciosMaterialTab({ canWrite }: { canWrite: boolean }) {
       setModal(null); load()
     } catch (e) { toast.error(apiError(e).message) } finally { setSaving(false) }
   }
-  const del = async (id: number) => {
-    if (!confirm('¿Eliminar este precio de referencia?')) return
+  const confirmar = useConfirm()
+  const soloUna = useSoloUna()
+  const del = soloUna(async (id: number) => {
+    if (!(await confirmar('¿Eliminar este precio de referencia?'))) return
     try { await materialApi.deletePrecioMaterial(id); toast.success('Precio eliminado'); load() }
     catch (e) { toast.error(apiError(e).message) }
-  }
+  })
 
   return (
     <>
@@ -443,7 +449,7 @@ function PreciosMaterialTab({ canWrite }: { canWrite: boolean }) {
                     <td style={{ textAlign: 'right' }} className="mono">{min != null || max != null ? `${min ?? 0} – ${max ?? '∞'}` : '—'}</td>
                     <td style={{ fontSize: 'var(--fs-sm)' }}>{fmtDMY(p.fecha_inicio)}{p.fecha_fin ? ` → ${fmtDMY(p.fecha_fin)}` : ''}</td>
                     <td><span className={`badge badge--${num(p.activo) ? 'success' : 'neutral'}`}>{num(p.activo) ? 'Activo' : 'Inactivo'}</span></td>
-                    {canWrite && <td><div className="row" style={{ gap: 4 }}><Button variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(p.id)} /><Button variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => del(p.id)} /></div></td>}
+                    {canWrite && <td><div className="row" style={{ gap: 4 }}><Button aria-label="Editar" variant="secondary" size="sm" icon={<Pencil size={14} />} onClick={() => openEdit(p.id)} /><Button aria-label="Eliminar" variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => del(p.id)} /></div></td>}
                   </tr>
                 )
               })}
@@ -713,7 +719,11 @@ function TarifasProcesoTab({ canWrite }: { canWrite: boolean }) {
 // ════════════════════════════════════════════════════════════════════════════
 export function CatalogosApiPage() {
   const canWrite = useCanWrite('materiales')
-  const [tab, setTab] = useState<CatTab>('zonas')
+  const [tabUrl, setTab] = useTabParam<CatTab>(['zonas', 'mineros', 'minas', 'precios', 'tarifas-proceso'])
+  // Valeria solo gestiona zonas dentro de Catálogos.
+  const soloZonas = useAuth().user?.role === 'valeria'
+  const tab = soloZonas ? 'zonas' : tabUrl
+  const tabs = soloZonas ? TABS.filter(t => t.key === 'zonas') : TABS
 
   return (
     <div className="page">
@@ -721,7 +731,7 @@ export function CatalogosApiPage() {
       {!canWrite && <ReadOnlyBanner />}
 
       <div className="segment" role="tablist" style={{ marginBottom: 18, flexWrap: 'wrap' }}>
-        {TABS.map(t => (
+        {tabs.map(t => (
           <button key={t.key} role="tab" aria-selected={tab === t.key}
             className={`segment__btn ${tab === t.key ? 'segment__btn--active' : ''}`}
             onClick={() => setTab(t.key)}>{t.label}</button>
