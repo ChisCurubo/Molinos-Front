@@ -2,7 +2,7 @@
 // Tipos del dominio — Molinos de Colombia S.A.S
 // ============================================================
 
-export type Role = 'administrador' | 'materiales' | 'financiero' | 'importaciones'
+export type Role = 'administrador' | 'materiales' | 'valeria' | 'mafe' | 'financiero' | 'importaciones'
 
 export interface User {
   id: string

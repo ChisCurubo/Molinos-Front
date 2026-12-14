@@ -50,7 +50,7 @@ export const authApi = {
 
   // Usuarios
   getUsuarios: () => http.get('/auth/usuarios').then(r => r.data.data),
-  createUsuario: (body: { nombres: string; correo: string; contrasena: string; id_rol: number }) =>
+  createUsuario: (body: { username: string; password: string; id_rol: number; activo?: boolean }) =>
     http.post('/auth/usuarios', body).then(r => r.data.data),
   updateUsuario: (id: number, body: unknown) =>
     http.put(`/auth/usuarios/${id}`, body).then(r => r.data.data),

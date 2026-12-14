@@ -75,3 +75,17 @@ export const calc4x1000inv = (neto: number) => {
   const bruto = Math.round(neto / 0.996)
   return { neto, bruto, impuesto: bruto - neto }
 }
+
+/** Fecha ISO → "dd/mm/aaaa" ("—" si viene vacía). */
+export function fmtDMY(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const [y, m, d] = iso.slice(0, 10).split('-')
+  return `${d}/${m}/${y}`
+}
+
+/** Fecha ISO → "dd/mm/aa" (año corto, para tablas angostas). */
+export function fmtDMYcorto(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const [y, m, d] = iso.slice(0, 10).split('-')
+  return `${d}/${m}/${y.slice(2)}`
+}
