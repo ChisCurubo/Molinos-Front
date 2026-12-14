@@ -1,14 +1,14 @@
 import { useNavigate } from 'react-router-dom'
 import {
-  Anchor, ArrowRight, BarChart3, Boxes, CalendarDays, CircleDollarSign, Coins, Contrast,
-  CreditCard, Droplets, FileBarChart2, FlaskConical, HandCoins, Handshake,
+  Anchor, ArrowRight, BarChart3, Boxes, CircleDollarSign, Coins, Contrast,
+  CreditCard, Droplets, FileBarChart2, FlaskConical, Handshake,
   Landmark, Layers, Mountain, Package, Send, Ship, Truck, Type,
-  Users2, Wallet,
+  Wallet,
 } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { useAuth } from '@/context/AuthContext'
 import { useA11y } from '@/context/AccessibilityContext'
-import { canView, type ModuleKey } from '@/auth/permissions'
+import { canAccessPath, canView, type ModuleKey } from '@/auth/permissions'
 import type { LucideIcon } from 'lucide-react'
 import { AdminDashboard } from './AdminDashboard'
 import './dashboard.css'
@@ -54,15 +54,6 @@ const AREAS: DashArea[] = [
     ],
   },
   {
-    label: 'Nómina',
-    icon: Users2,
-    cards: [
-      { module: 'nomina', to: '/nomina',            title: 'Nómina y empleados',   desc: 'Liquidación de quincenas, préstamos a empleados.',  icon: HandCoins,    variant: ''      },
-      { module: 'nomina', to: '/nomina/calendario', title: 'Calendario de turnos', desc: 'Asignación de turnos y control de asistencia.',     icon: CalendarDays, variant: 'brown' },
-      { module: 'nomina', to: '/nomina/informes',   title: 'Informes de nómina',   desc: 'Resúmenes de pago y reportes por período.',         icon: BarChart3,    variant: 'info'  },
-    ],
-  },
-  {
     label: 'Importaciones',
     icon: Ship,
     cards: [
@@ -77,7 +68,7 @@ const AREAS: DashArea[] = [
     label: 'Informes',
     icon: FileBarChart2,
     cards: [
-      { module: 'powerbi', to: '/informes',            title: 'Power BI',              desc: 'Dashboards gerenciales embebidos en tiempo real.',   icon: BarChart3,     variant: 'info' },
+      { module: 'informes', to: '/informes',            title: 'Informes',              desc: 'Dashboards de material, viajes y procesamiento.',   icon: BarChart3,     variant: 'info' },
       { module: 'powerbi', to: '/powerbi/generador',   title: 'Generador de informes', desc: 'Crear y exportar reportes personalizados.',         icon: FileBarChart2, variant: ''     },
     ],
   },
@@ -94,7 +85,7 @@ export function DashboardPage() {
   // Áreas y cards visibles para este rol
   const areasVisibles = AREAS.map(area => ({
     ...area,
-    cards: area.cards.filter(c => canView(user.role, c.module)),
+    cards: area.cards.filter(c => canView(user.role, c.module) && canAccessPath(user.role, c.to)),
   })).filter(area => area.cards.length > 0)
 
   return (
