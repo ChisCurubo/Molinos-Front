@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
-import { canView, type ModuleKey } from '@/auth/permissions'
+import { canAccessPath, canView, type ModuleKey } from '@/auth/permissions'
 
 interface ProtectedRouteProps {
   module: ModuleKey
@@ -24,7 +24,7 @@ export function ProtectedRoute({ module, children }: ProtectedRouteProps) {
   if (mustChangePassword) {
     return <Navigate to="/cambiar-password" replace />
   }
-  if (!canView(user.role, module)) {
+  if (!canView(user.role, module) || !canAccessPath(user.role, location.pathname)) {
     return <Navigate to="/sin-acceso" replace />
   }
   return <>{children}</>

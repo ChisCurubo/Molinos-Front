@@ -20,6 +20,12 @@ export function invalidateEntradas() {
   notify()
 }
 
+/** Permite a otros hooks (lista paginada) refrescarse cuando se invalida la caché de entradas. */
+export function onEntradasInvalidated(fn: () => void) {
+  listeners.add(fn)
+  return () => { listeners.delete(fn) }
+}
+
 export function useEntradas() {
   const [data, setData] = useState<EntradaRow[] | null>(cache)
   const [loading, setLoading] = useState(cache === null)
