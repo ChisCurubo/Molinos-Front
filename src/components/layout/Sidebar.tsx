@@ -29,6 +29,7 @@ export const GROUPS: NavGroup[] = [
     icon: Cloud,
     items: [
       { to: '/materiales/entradas-api',   label: 'Entradas de material',   icon: PackagePlus, heading: 'Operación' },
+      { to: '/materiales/volquetas-api',  label: 'Volquetas',              icon: Truck        },
       { to: '/materiales/analisis-api',   label: 'Análisis y laboratorio', icon: FlaskConical },
       { to: '/materiales/procesamiento-api', label: 'Procesamiento',       icon: Layers       },
       { to: '/materiales/viajes-material-api', label: 'Viajes material',   icon: Send         },
@@ -37,8 +38,7 @@ export const GROUPS: NavGroup[] = [
       { to: '/materiales/inventario-productos-api', label: 'Inventario de productos', icon: Boxes },
       { to: '/materiales/pago-material-api', label: 'Pago de material',    icon: Banknote,    heading: 'Pagos' },
       { to: '/materiales/pago-mulas-api', label: 'Pago de mulas',          icon: Container    },
-      { to: '/materiales/volquetas-api',  label: 'Volquetas',              icon: Truck,       heading: 'Configuración' },
-      { to: '/materiales/catalogos-api',  label: 'Catálogos',              icon: Mountain     },
+      { to: '/materiales/catalogos-api',  label: 'Catálogos',              icon: Mountain,    heading: 'Configuración' },
       { to: '/materiales/plantillas',     label: 'Plantillas',             icon: FileSpreadsheet },
     ],
   },
