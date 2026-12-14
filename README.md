@@ -101,13 +101,13 @@ Detalle de los archivos en [`deploy/README.md`](deploy/README.md).
 
 ## Cuentas de prueba
 
-| Rol           | Correo                        | Contraseña    | Acceso                                                |
-|---------------|-------------------------------|---------------|-------------------------------------------------------|
-| Materiales    | vicky@molinosdecolombia.com   | `molinos2026` | Gestión completa: entradas, análisis, concentrado, viajes, catálogos |
-| Financiero    | juliana@molinosdecolombia.com | `molinos2026` | Finanzas, préstamos, nómina, turnos                   |
-| Administrador | david@molinosdecolombia.com   | `molinos2026` | Solo lectura de todo + administración de usuarios     |
+| Rol           | Correo                        | Acceso                                                |
+|---------------|-------------------------------|-------------------------------------------------------|
+| Materiales    | vicky@molinosdecolombia.com   | Gestión completa: entradas, análisis, concentrado, viajes, catálogos |
+| Financiero    | juliana@molinosdecolombia.com | Finanzas, préstamos, nómina, turnos                   |
+| Administrador | david@molinosdecolombia.com   | Solo lectura de todo + administración de usuarios     |
 
-> Autenticación simulada con "JWT" en `localStorage`. No apto para producción sin backend real.
+> La contraseña no se documenta aquí: pídela al administrador. Para los tests de Playwright copia `.env.example` a `.env` y llena `LOGIN_USER` y `LOGIN_PASS`; sin ellos los tests de login se omiten.
 
 ---
 

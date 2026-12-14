@@ -1,87 +1,58 @@
 import { test, expect } from '@playwright/test'
 
+// Usuario y clave no van en el repo: salen de .env (LOGIN_USER / LOGIN_PASS).
+const USER = process.env.LOGIN_USER ?? ''
+const PASS = process.env.LOGIN_PASS ?? ''
+
 test.describe('Login Flow & Usability', () => {
+  test.skip(!USER || !PASS, 'Define LOGIN_USER y LOGIN_PASS en .env para correr estos tests')
+
   test.beforeEach(async ({ page }) => {
-    // Limpiar localStorage antes de cada prueba
     await page.goto('/login')
     await page.evaluate(() => localStorage.clear())
     await page.goto('/login')
   })
 
-  test('should login via quick access card (Admin)', async ({ page }) => {
-    // Hacer clic en la tarjeta ADMIN
+  // Las tarjetas ya no entran solas: eligen el usuario y piden la contraseña.
+  test('quick access card pre-fills the user and asks for the password', async ({ page }) => {
     await page.getByRole('button', { name: 'ADMIN David — Panel completo' }).click()
-
-    // Debería redirigir a / (su dashboard por rol)
-    await expect(page).toHaveURL('/')
-    await expect(page.locator('h1')).toContainText('Panel de administración')
-
-    // Ir a Calendario de planta y verificar que carga
-    await page.getByRole('link', { name: 'Calendario de planta' }).click()
-    await expect(page).toHaveURL('/planta/calendario')
-    await expect(page.locator('h1')).toContainText('Calendario de planta')
+    await expect(page.getByLabel('Usuario')).toHaveValue('david@molinosdecolombia.com')
+    await expect(page.getByLabel('Contraseña')).toHaveValue('')
+    await expect(page).toHaveURL(/\/login/)
   })
 
-  test('should login via quick access card (Victoria - Water module)', async ({ page }) => {
-    // Hacer clic en la tarjeta VICTORIA
+  test('another card pre-fills its own user', async ({ page }) => {
     await page.getByRole('button', { name: 'VICTORIA Módulo de agua' }).click()
-
-    // Debería redirigir a / (su dashboard por rol) y tener acceso al módulo
-    await expect(page).toHaveURL('/')
-    await expect(page.locator('h1')).toContainText('Hola, Vicky')
+    await expect(page.getByLabel('Usuario')).toHaveValue('vicky@molinosdecolombia.com')
   })
 
-  test('should login via credentials form (Form Mode)', async ({ page }) => {
-    // Cambiar al modo formulario
+  test('should login via credentials form', async ({ page }) => {
     await page.getByRole('button', { name: 'Acceder con correo y contraseña' }).click()
-
-    // Llenar campos
-    await page.getByLabel('Correo electrónico').fill('david@molinosdecolombia.com')
-    await page.getByLabel('Contraseña').fill('molinos2026')
-
-    // Enviar
+    await page.getByLabel('Usuario').fill(USER)
+    await page.getByLabel('Contraseña').fill(PASS)
     await page.getByRole('button', { name: 'Ingresar' }).click()
-
-    // Debería entrar al Dashboard principal
     await expect(page).toHaveURL('/')
   })
 
-  test('should show error with invalid credentials', async ({ page }) => {
-    // Cambiar al modo formulario
+  test('should show a generic error with invalid credentials', async ({ page }) => {
     await page.getByRole('button', { name: 'Acceder con correo y contraseña' }).click()
-
-    // Llenar con datos incorrectos
-    await page.getByLabel('Correo electrónico').fill('correo@incorrecto.com')
+    await page.getByLabel('Usuario').fill('correo@incorrecto.com')
     await page.getByLabel('Contraseña').fill('claveerronea')
-
-    // Enviar
     await page.getByRole('button', { name: 'Ingresar' }).click()
-
-    // Debería mostrar mensaje de error
     const errorAlert = page.locator('[role="alert"]')
     await expect(errorAlert).toBeVisible()
-    await expect(errorAlert).toContainText('No existe una cuenta con ese correo')
+    // Mismo texto exista o no el usuario (no revela cuentas)
+    await expect(errorAlert).toContainText('Credenciales inválidas')
   })
 
   test('usability: should support keyboard navigation and form submission', async ({ page }) => {
-    // Cambiar al modo formulario
     await page.getByRole('button', { name: 'Acceder con correo y contraseña' }).click()
-
-    // Enfocar el primer input (debería tener autoFocus)
-    await expect(page.getByLabel('Correo electrónico')).toBeFocused()
-
-    // Llenar por teclado y usar Tab para avanzar
-    await page.keyboard.type('david@molinosdecolombia.com')
+    await expect(page.getByLabel('Usuario')).toBeFocused()
+    await page.keyboard.type(USER)
     await page.keyboard.press('Tab')
-
-    // Ahora la contraseña debería estar enfocada
     await expect(page.getByLabel('Contraseña')).toBeFocused()
-    await page.keyboard.type('molinos2026')
-
-    // Enviar presionando Enter desde el input de contraseña
+    await page.keyboard.type(PASS)
     await page.keyboard.press('Enter')
-
-    // Debería entrar exitosamente
     await expect(page).toHaveURL('/')
   })
 })
